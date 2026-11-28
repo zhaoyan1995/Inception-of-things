@@ -3,6 +3,30 @@
 global:
   edition: ce
 
+  appConfig:
+    object_store:
+      enabled: true
+      proxy_download: true
+      connection:
+        secret: gitlab-object-storage
+        key: config
+
+    artifacts:
+      bucket: gitlab-artifacts
+
+    lfs:
+      bucket: git-lfs
+
+    uploads:
+      bucket: gitlab-uploads
+
+    packages:
+      bucket: gitlab-packages
+
+    backups:
+      bucket: gitlab-backups
+      tmpBucket: tmp
+
   psql:
     host: gitlab-postgresql
     port: 5432
@@ -51,3 +75,22 @@ gitlab-zoekt:
 
 openbao:
   install: false
+
+gitlab:
+  gitlab-shell:
+    minReplicas: 1
+    maxReplicas: 1
+
+  kas:
+    minReplicas: 1
+    maxReplicas: 1
+
+  webservice:
+    minReplicas: 1
+    maxReplicas: 1
+
+  sidekiq:
+    minReplicas: 1
+    maxReplicas: 1
+
+

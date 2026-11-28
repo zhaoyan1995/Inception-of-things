@@ -1,0 +1,26 @@
+# Garage configuration for IoT Bonus
+# Single-node local object storage
+
+garage:
+  singleNode: true
+
+persistence:
+  enabled: true
+
+  meta:
+    storageClass: local-path
+    size: 1Gi
+
+  data:
+    storageClass: local-path
+    size: 5Gi
+
+deployment:
+  kind: StatefulSet
+
+resources:
+  requests:
+    cpu: 100m
+    memory: 128Mi
+  limits:
+    memory: 512Mi
