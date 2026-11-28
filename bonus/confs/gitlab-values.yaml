@@ -1,0 +1,53 @@
+# GitLab configuration for IoT Bonus
+
+global:
+  edition: ce
+
+  psql:
+    host: gitlab-postgresql
+    port: 5432
+    username: gitlab
+    database: gitlabhq_production
+    password:
+      secret: gitlab-postgresql-password
+      key: password
+
+  redis:
+    host: gitlab-valkey
+    port: 6379
+    auth:
+      enabled: true
+      secret: gitlab-valkey-password
+      key: password
+
+  hosts:
+    domain: iot.local
+    https: false
+
+  gatewayApi:
+    enabled: false
+    installEnvoy: false
+
+  ingress:
+    enabled: true
+    class: traefik
+    configureCertmanager: false
+    tls:
+      enabled: false
+
+installCertmanager: false
+
+prometheus:
+  install: false
+
+gitlab-runner:
+  install: false
+
+registry:
+  enabled: false
+
+gitlab-zoekt:
+  install: false
+
+openbao:
+  install: false

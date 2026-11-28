@@ -1,0 +1,78 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: gitlab-valkey
+  namespace: gitlab
+spec:
+  selector:
+    app: gitlab-valkey
+  ports:
+    - port: 6379
+      targetPort: 6379
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: gitlab-valkey
+  namespace: gitlab
+spec:
+  serviceName: gitlab-valkey
+  replicas: 1
+
+  selector:
+    matchLabels:
+      app: gitlab-valkey
+
+  template:
+    metadata:
+      labels:
+        app: gitlab-valkey
+
+    spec:
+      containers:
+        - name: valkey
+          image: valkey/valkey:8.0
+
+          command:
+            - /bin/sh
+            - -ec
+
+          args:
+            - |
+              exec valkey-server \
+                --appendonly yes \
+                --requirepass "$VALKEY_PASSWORD" \
+                --maxmemory 256mb \
+                --maxmemory-policy noeviction
+
+          ports:
+            - containerPort: 6379
+
+          env:
+            - name: VALKEY_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: gitlab-valkey-password
+                  key: password
+
+          resources:
+            requests:
+              cpu: 100m
+              memory: 128Mi
+            limits:
+              memory: 512Mi
+
+          volumeMounts:
+            - name: data
+              mountPath: /data
+
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+      spec:
+        accessModes:
+          - ReadWriteOnce
+        storageClassName: local-path
+        resources:
+          requests:
+            storage: 2Gi
