@@ -8,7 +8,7 @@ echo "=== IoT Bonus Deployment ==="
 
 echo "Checking dependencies..."
 
-for cmd in docker k3d kubectl helm jq openssl git awk; do
+for cmd in docker k3d kubectl helm jq openssl git awk curl base64; do
     if ! command -v "$cmd" >/dev/null 2>&1; then
         echo "Error: $cmd is not installed." >&2
         exit 1
@@ -140,7 +140,12 @@ echo "=== Preparing Garage Helm Chart ==="
 
 GARAGE_SOURCE_DIR="$(mktemp -d)"
 
-trap 'rm -rf -- "$GARAGE_SOURCE_DIR"' EXIT
+trap '
+    rm -rf -- "$GARAGE_SOURCE_DIR"
+    if [[ -n "${GITLAB_CHART_DIR:-}" ]]; then
+        rm -rf -- "$GITLAB_CHART_DIR"
+    fi
+' EXIT
 
 git clone --depth 1 --branch v2.4.1 \
     https://git.deuxfleurs.fr/Deuxfleurs/garage.git \
@@ -318,7 +323,331 @@ for bucket in \
 
 done
 
+# Ensure GitLab Object Storage Secret exists without overwriting it.
+ensure_object_storage_secret() {
+    local secret_name="${1:-gitlab-object-storage}"
+    local namespace="gitlab"
+    local result
+    local config_value
+
+    echo "Checking Object Storage Secret: $secret_name"
+
+    if ! result=$(kubectl get secret "$secret_name" \
+        -n "$namespace" \
+        --ignore-not-found \
+        -o name); then
+
+        echo "ERROR: Failed to query Secret: $secret_name" >&2
+        return 1
+    fi
+
+    if [[ -n "$result" ]]; then
+        echo "Object Storage Secret already exists: $secret_name"
+
+        if ! config_value=$(kubectl get secret "$secret_name" \
+            -n "$namespace" \
+            -o jsonpath='{.data.config}'); then
+
+            echo "ERROR: Failed to read Object Storage Secret." >&2
+            return 1
+        fi      
+
+        if [[ -z "$config_value" ]]; then
+            echo "ERROR: Secret is missing the config field." >&2
+            return 1
+        fi
+
+        echo "Object Storage Secret config verified."
+        return 0
+    fi
+
+    echo "Object Storage Secret is missing: $secret_name"
+
+    # 下一步：生成连接配置并创建 Secret
+    local garage_key_info
+    local access_key_id
+    local secret_access_key
+
+    echo "Retrieving Garage S3 credentials..."
+
+    if ! garage_key_info=$(kubectl exec -n gitlab -c garage garage-0 -- \
+        /garage key info --show-secret gitlab-storage); then
+
+        echo "ERROR: Failed to retrieve Garage credentials." >&2
+        return 1
+    fi
+
+    access_key_id=$(printf '%s\n' "$garage_key_info" |
+    awk -F ':' '/^Key ID:/ {
+        sub(/^[[:space:]]*/, "", $2)
+        print $2
+    }')
+
+    secret_access_key=$(printf '%s\n' "$garage_key_info" |
+        awk -F ':' '/^Secret key:/ {
+            sub(/^[[:space:]]*/, "", $2)
+            print $2
+        }')
+
+    unset garage_key_info
+
+    if [[ -z "$access_key_id" || -z "$secret_access_key" ]]; then
+        echo "ERROR: Garage S3 credentials are incomplete." >&2
+        return 1
+    fi
+
+    echo "Garage S3 credentials retrieved successfully."
+
+    
+    local s3_config
+
+    printf -v s3_config \
+        'provider: AWS\nregion: garage\naws_access_key_id: %s\naws_secret_access_key: %s\nendpoint: http://garage.gitlab.svc.cluster.local:3900\npath_style: true' \
+        "$access_key_id" \
+        "$secret_access_key"
+
+    echo "Creating GitLab Object Storage Secret..."
+
+    if ! kubectl create secret generic "$secret_name" \
+        -n "$namespace" \
+        --from-file=config=<(printf '%s\n' "$s3_config") \
+        --dry-run=client -o yaml |
+        kubectl create -f -; then
+
+        echo "ERROR: Failed to create Object Storage Secret." >&2
+        return 1
+    fi
+
+    # Clear sensitive shell variables once no longer needed.
+    unset access_key_id secret_access_key s3_config
+
+    echo "GitLab Object Storage Secret created."
+
+    local created_config
+
+    if ! created_config=$(kubectl get secret "$secret_name" \
+       -n "$namespace" \
+       -o jsonpath='{.data.config}'); then
+
+       echo "ERROR: Failed to verify created Secret." >&2
+       return 1
+    fi
+
+    if [[ -z "$created_config" ]]; then
+       echo "ERROR: Created Secret has no config field." >&2
+    return 1
+    fi
+
+    unset created_config
+}
+
+echo "=== Preparing GitLab Helm Chart ==="
+
+helm repo add gitlab https://charts.gitlab.io/ --force-update
+helm repo update gitlab
+
+GITLAB_CHART_DIR="$(mktemp -d)"
+
+helm pull gitlab/gitlab \
+    --version 10.6.3 \
+    --untar \
+    --untardir "$GITLAB_CHART_DIR"
+
+GITLAB_CHART="$GITLAB_CHART_DIR/gitlab"
+
+echo "=== Validating GitLab Helm Chart ==="
+
+helm lint "$GITLAB_CHART" \
+    -f "$SCRIPT_DIR/../confs/gitlab-values.yaml"
 
 
+echo "=== Deploying GitLab ==="
 
+helm upgrade --install gitlab "$GITLAB_CHART" \
+    --namespace gitlab \
+    --values "$SCRIPT_DIR/../confs/gitlab-values.yaml" \
+    --wait \
+    --timeout 15m
 
+echo "=== Verifying GitLab ==="
+
+kubectl rollout status deployment/gitlab-webservice-default \
+    -n gitlab --timeout=300s
+
+kubectl rollout status deployment/gitlab-sidekiq-all-in-1-v2 \
+    -n gitlab --timeout=300s
+
+kubectl rollout status deployment/gitlab-gitlab-shell \
+    -n gitlab --timeout=300s
+
+kubectl rollout status deployment/gitlab-kas \
+    -n gitlab --timeout=300s
+
+kubectl rollout status statefulset/gitlab-gitaly \
+    -n gitlab --timeout=300s
+
+echo "GitLab workloads are ready."
+
+GITLAB_API_URL="http://127.0.0.1:8180/api/v4"
+
+gitlab_api_get() {
+    local endpoint="$1"
+    local token
+
+    if ! token=$(kubectl get secret gitlab-api-token \
+        -n gitlab \
+        -o jsonpath='{.data.token}' | base64 -d); then
+
+        echo "ERROR: Failed to read GitLab API Token." >&2
+        return 1
+    fi
+
+        local http_status
+
+    if ! http_status=$(
+        printf 'header = "PRIVATE-TOKEN: %s"\n' "$token" |
+        curl --config - \
+            --silent \
+            --show-error \
+            --output /dev/null \
+            --write-out '%{http_code}' \
+            "$GITLAB_API_URL/$endpoint"
+    ); then
+        unset token
+        echo "ERROR: GitLab API request failed." >&2
+        return 1
+    fi
+
+    unset token
+    printf '%s\n' "$http_status" 
+}
+
+# Send an authenticated POST request to the GitLab API.
+gitlab_api_post() {
+    local endpoint="$1"
+    shift
+
+    local token
+    local http_status
+
+    if ! token=$(kubectl get secret gitlab-api-token -n gitlab \
+        -o jsonpath='{.data.token}' | base64 -d); then
+        echo "ERROR: Failed to read GitLab API Token." >&2
+        return 1
+    fi
+
+    if [[ -z "$token" ]]; then
+        echo "ERROR: GitLab API Token is empty." >&2
+        return 1
+    fi
+
+    if ! http_status=$(
+        printf 'header = "PRIVATE-TOKEN: %s"\n' "$token" |
+        curl --config - \
+            --silent \
+            --show-error \
+            --request POST \
+            --output /dev/null \
+            --write-out '%{http_code}' \
+            "$@" \
+            "$GITLAB_API_URL/$endpoint"
+    ); then
+        unset token
+        echo "ERROR: GitLab API POST request failed." >&2
+        return 1
+    fi
+
+    unset token
+    printf '%s\n' "$http_status"
+}
+
+# Ensure the GitLab Group exists.
+ensure_gitlab_group() {
+    local group_path="iot"
+    local status
+
+    echo "Checking GitLab Group: $group_path"
+
+    if ! status=$(gitlab_api_get "groups/$group_path"); then
+        echo "ERROR: Failed to contact GitLab API." >&2
+        return 1
+    fi
+
+    case "$status" in
+        200)
+            echo "GitLab Group already exists: $group_path"
+            ;;
+        404)
+            echo "Creating GitLab Group: $group_path"
+
+            local create_status
+
+            if ! create_status=$(gitlab_api_post "groups" \
+                --data-urlencode "name=iot" \
+                --data-urlencode "path=iot"); then
+
+                echo "ERROR: Failed to create GitLab Group." >&2
+                return 1
+            fi
+
+            if [[ "$create_status" != "201" ]]; then
+                echo "ERROR: Group creation returned HTTP $create_status" >&2
+                return 1
+            fi
+
+            echo "GitLab Group created: $group_path"
+
+            if ! status=$(gitlab_api_get "groups/$group_path") ||
+                [[ "$status" != "200" ]]; then
+                echo "ERROR: Failed to verify newly created Group." >&2
+                return 1
+            fi
+            ;;
+        401|403)
+            echo "ERROR: GitLab Group access denied." >&2
+            return 1
+            ;;
+        *)
+            echo "ERROR: Unexpected GitLab API status: $status" >&2
+            return 1
+            ;;
+    esac
+}
+
+# Ensure the GitLab GitOps project exists.
+ensure_gitlab_project() {
+    local project_path="iot%2Fgitops"
+    local status
+
+    echo "Checking GitLab project: iot/gitops"
+
+    if ! status=$(gitlab_api_get "projects/$project_path"); then
+        echo "ERROR: Failed to contact GitLab API." >&2
+        return 1
+    fi
+
+    case "$status" in
+        200)
+            echo "GitLab project already exists: iot/gitops"
+            ;;
+        404)
+            echo "GitLab project does not exist: iot/gitops"
+            echo "Project creation is not implemented yet." >&2
+            return 1
+            ;;
+        401|403)
+            echo "ERROR: GitLab API authentication or permission denied." >&2
+            return 1
+            ;;
+        *)
+            echo "ERROR: Unexpected GitLab API status: $status" >&2
+            return 1
+            ;;
+    esac
+}
+
+echo "=== Ensuring GitLab Group ==="
+ensure_gitlab_group
+
+echo "=== Ensuring GitLab GitOps Project ==="
+ensure_gitlab_project
