@@ -18,13 +18,3 @@ REQUIRED_TOOLS = [
     "base64",
 ]
 
-def check_tools(tools: list[str]) -> None:
-    """Check that all required CLI tools are installed in PATH"""
-    missing = []
-    for cmd in tools:
-        if shutil.which(cmd) is None:
-            missing.append(cmd)
-
-        if len(missing) > 0:
-            tools_str = ", ".join(missing)
-            raise RuntimeError(f"Missing required tools: {tools_str}")
