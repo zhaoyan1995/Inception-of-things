@@ -254,11 +254,11 @@ def test_object_storage_secret_creates_missing():
 
     with patch(
         "iot_deploy.garage.run_command",
-        side_effect=["", credentials_output, ""],
+        side_effect=["", credentials_output, "", "encoded-config"],
     ) as mock_run:
         ensure_object_storage_secret()
 
-    assert mock_run.call_count == 3
+    assert mock_run.call_count == 4
 
     create_call = mock_run.call_args_list[2]
     args, kwargs = create_call
@@ -304,3 +304,24 @@ def test_configure_garage_storage():
         key_name=GARAGE_KEY_NAME,
         secret_name="gitlab-object-storage",
     )
+
+
+
+def test_object_storage_secret_verification_failure():
+    credentials_output = (
+        "Key ID: GK123\n"
+        "Secret key: SECRET456\n"
+    )
+
+    with (
+        patch(
+            "iot_deploy.garage.run_command",
+            side_effect=["", credentials_output, "", ""],
+        ),
+        pytest.raises(
+            RuntimeError,
+            match="Created Secret has no config field",
+        ),
+    ):
+        ensure_object_storage_secret()
+

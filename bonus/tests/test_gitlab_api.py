@@ -1,0 +1,131 @@
+from unittest.mock import call, patch
+
+import pytest
+from iot_deploy.gitlab_api import (
+    configure_gitlab_api,
+    ensure_gitlab_group,
+    ensure_gitlab_project,
+    gitlab_api_request,
+)
+
+
+def test_gitlab_api_get():
+    with (
+        patch(
+            "iot_deploy.gitlab_api.get_gitlab_token",
+            return_value="test-token",
+        ),
+        patch(
+            "iot_deploy.gitlab_api.run_command",
+            return_value="200",
+        ) as mock_run,
+    ):
+        status = gitlab_api_request("GET", "groups/iot")
+
+    assert status == 200
+
+    args, kwargs = mock_run.call_args
+    assert args[0][0] == "curl"
+    assert kwargs["sensitive"] is True
+    assert "test-token" not in " ".join(args[0])
+
+
+def test_gitlab_api_post():
+    with (
+        patch(
+            "iot_deploy.gitlab_api.get_gitlab_token",
+            return_value="test-token",
+        ),
+        patch(
+            "iot_deploy.gitlab_api.run_command",
+            return_value="201",
+        ) as mock_run,
+    ):
+        status = gitlab_api_request(
+            "POST",
+            "groups",
+            data={"name": "iot", "path": "iot"},
+        )
+
+    assert status == 201
+    assert "--request" in mock_run.call_args.args[0]
+    assert "--data-urlencode" in mock_run.call_args.args[0]
+
+
+def test_ensure_gitlab_group_existing():
+    with patch(
+        "iot_deploy.gitlab_api.gitlab_api_get",
+        return_value=200,
+    ) as mock_get:
+        ensure_gitlab_group()
+
+    mock_get.assert_called_once_with("groups/iot")
+
+
+def test_ensure_gitlab_group_creates_missing():
+    with (
+        patch(
+            "iot_deploy.gitlab_api.gitlab_api_get",
+            side_effect=[404, 200],
+        ) as mock_get,
+        patch(
+            "iot_deploy.gitlab_api.gitlab_api_post",
+            return_value=201,
+        ) as mock_post,
+    ):
+        ensure_gitlab_group()
+
+    assert mock_get.call_args_list == [
+        call("groups/iot"),
+        call("groups/iot"),
+    ]
+
+    mock_post.assert_called_once_with(
+        "groups",
+        {"name": "iot", "path": "iot"},
+    )
+
+
+@pytest.mark.parametrize("status", [401, 403, 500])
+def test_ensure_gitlab_group_failure(status):
+    with (
+        patch(
+            "iot_deploy.gitlab_api.gitlab_api_get",
+            return_value=status,
+        ),
+        pytest.raises(RuntimeError),
+    ):
+        ensure_gitlab_group()
+
+
+def test_ensure_gitlab_project_existing():
+    with patch(
+        "iot_deploy.gitlab_api.gitlab_api_get",
+        return_value=200,
+    ):
+        ensure_gitlab_project()
+
+
+def test_ensure_gitlab_project_missing():
+    with (
+        patch(
+            "iot_deploy.gitlab_api.gitlab_api_get",
+            return_value=404,
+        ),
+        pytest.raises(
+            RuntimeError,
+            match="Project creation is not implemented yet",
+        ),
+    ):
+        ensure_gitlab_project()
+
+
+def test_configure_gitlab_api():
+    with (
+        patch("iot_deploy.gitlab_api.ensure_gitlab_group") as mock_group,
+        patch("iot_deploy.gitlab_api.ensure_gitlab_project") as mock_project,
+    ):
+        configure_gitlab_api()
+
+    mock_group.assert_called_once()
+    mock_project.assert_called_once()

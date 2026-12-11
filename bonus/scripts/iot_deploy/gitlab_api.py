@@ -1,0 +1,170 @@
+import base64
+
+from iot_deploy.commands import run_command
+from iot_deploy.config import GITLAB_NAMESPACE
+
+GITLAB_API_URL = "http://127.0.0.1:8180/api/v4"
+
+
+def get_gitlab_token() -> str:
+    """Read the GitLab API token from a Kubernetes Secret."""
+    try:
+        encoded_token = run_command(
+            [
+                "kubectl",
+                "get",
+                "secret",
+                "gitlab-api-token",
+                "-n",
+                GITLAB_NAMESPACE,
+                "-o",
+                "jsonpath={.data.token}",
+            ],
+            timeout=60,
+            sensitive=True,
+        )
+        token = base64.b64decode(
+            encoded_token.strip(),
+            validate=True,
+        ).decode("utf-8")
+    except (RuntimeError, TimeoutError, ValueError, UnicodeError) as exc:
+        raise RuntimeError("Failed to read GitLab API Token.") from exc
+
+    if not token:
+        raise RuntimeError("GitLab API Token is empty.")
+
+    return token
+
+
+def gitlab_api_request(
+    method: str,
+    endpoint: str,
+    *,
+    data: dict[str, str] | None = None,
+) -> int:
+    """Send an authenticated GitLab API request and return HTTP status."""
+    if method not in ("GET", "POST"):
+        raise ValueError(f"Unsupported HTTP method: {method}")
+
+    token = get_gitlab_token()
+
+    # Token is supplied through curl's stdin, not command-line arguments.
+    curl_config = f'header = "PRIVATE-TOKEN: {token}"\n'
+
+    args = [
+        "curl",
+        "--config",
+        "-",
+        "--silent",
+        "--show-error",
+        "--output",
+        "/dev/null",
+        "--write-out",
+        "%{http_code}",
+    ]
+
+    if method == "POST":
+        args.extend(["--request", "POST"])
+
+    if data:
+        for key, value in data.items():
+            args.extend(["--data-urlencode", f"{key}={value}"])
+
+    args.append(f"{GITLAB_API_URL}/{endpoint.lstrip('/')}")
+
+    try:
+        output = run_command(
+            args,
+            input_text=curl_config,
+            timeout=60,
+            sensitive=True,
+        )
+        return int(output.strip())
+    except (RuntimeError, TimeoutError, ValueError) as exc:
+        raise RuntimeError("GitLab API request failed.") from exc
+
+
+def gitlab_api_get(endpoint: str) -> int:
+    """Perform an authenticated GET request."""
+    return gitlab_api_request("GET", endpoint)
+
+
+def gitlab_api_post(
+    endpoint: str,
+    data: dict[str, str],
+) -> int:
+    """Perform an authenticated POST request."""
+    return gitlab_api_request("POST", endpoint, data=data)
+
+
+def ensure_gitlab_group() -> None:
+    """Ensure the GitLab group 'iot' exists."""
+    group_path = "iot"
+
+    print(f"Checking GitLab Group: {group_path}")
+
+    status = gitlab_api_get(f"groups/{group_path}")
+
+    if status == 200:
+        print(f"GitLab Group already exists: {group_path}")
+        return
+
+    if status == 404:
+        print(f"Creating GitLab Group: {group_path}")
+
+        create_status = gitlab_api_post(
+            "groups",
+            {
+                "name": group_path,
+                "path": group_path,
+            },
+        )
+
+        if create_status != 201:
+            raise RuntimeError(f"Group creation returned HTTP {create_status}")
+
+        print(f"GitLab Group created: {group_path}")
+
+        verify_status = gitlab_api_get(f"groups/{group_path}")
+
+        if verify_status != 200:
+            raise RuntimeError("Failed to verify newly created Group.")
+        return
+
+    if status in (401, 403):
+        raise RuntimeError("GitLab Group access denied.")
+
+    raise RuntimeError(f"Unexpected GitLab API status: {status}")
+
+
+def ensure_gitlab_project() -> None:
+    """Verify that the GitLab project 'iot/gitops' exists."""
+    project_path = "iot%2Fgitops"
+
+    print("Checking GitLab project: iot/gitops")
+
+    status = gitlab_api_get(f"projects/{project_path}")
+
+    if status == 200:
+        print("GitLab project already exists: iot/gitops")
+        return
+
+    if status == 404:
+        raise RuntimeError(
+            "GitLab project does not exist: iot/gitops. "
+            "Project creation is not implemented yet."
+        )
+
+    if status in (401, 403):
+        raise RuntimeError("GitLab API authentication or permission denied.")
+
+    raise RuntimeError(f"Unexpected GitLab API status: {status}")
+
+
+def configure_gitlab_api() -> None:
+    """Ensure the GitLab group and verify the GitOps project."""
+    print("=== Ensuring GitLab Group ===")
+    ensure_gitlab_group()
+
+    print("=== Ensuring GitLab GitOps Project ===")
+    ensure_gitlab_project()

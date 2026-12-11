@@ -262,6 +262,32 @@ def ensure_object_storage_secret(
         timeout=60,
         sensitive=True,
     )
+    
+    # Verify that the newly created Secret contains config.
+    try:
+        created_config = run_command(
+            [
+                "kubectl",
+                "get",
+                "secret",
+                secret_name,
+                "-n",
+                GITLAB_NAMESPACE,
+                "-o",
+                "jsonpath={.data.config}",
+            ],
+            timeout=60,
+            sensitive=True,
+        )
+    except (RuntimeError, TimeoutError) as exc:
+        raise RuntimeError(
+            "Failed to verify created Secret."
+        ) from exc
+
+    if not created_config.strip():
+        raise RuntimeError(
+            "Created Secret has no config field."
+        )
 
     print("GitLab Object Storage Secret created.")
 
