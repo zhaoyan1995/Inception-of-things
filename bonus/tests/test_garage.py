@@ -3,7 +3,9 @@ from unittest.mock import call, patch
 import pytest
 from iot_deploy.garage import (
     build_s3_config,
+    ensure_access_key,
     ensure_bucket,
+    ensure_bucket_permission,
     garage_command,
     has_bucket,
     has_rwo_permission,
@@ -106,3 +108,91 @@ def test_ensure_bucket_list_failure():
         ensure_bucket("gitlab-artifacts")
 
     mock_run.assert_called_once()
+
+
+def test_ensure_access_key_existing():
+    key_name = "gitlab-storage"
+    key_list = f"some-id  2026-12-11  {key_name}"
+
+    with patch(
+        "iot_deploy.garage.run_command",
+        side_effect=[key_list, ""],
+    ) as mock_run:
+        ensure_access_key(key_name)
+
+    assert mock_run.call_args_list == [
+        call(garage_command("key", "list"), timeout=60),
+        call(garage_command("key", "info", key_name), timeout=60),
+    ]
+
+
+def test_ensure_access_key_creates_missing():
+    key_name = "gitlab-storage"
+
+    with patch(
+        "iot_deploy.garage.run_command",
+        side_effect=["", "", ""],
+    ) as mock_run:
+        ensure_access_key(key_name)
+
+    assert mock_run.call_args_list == [
+        call(garage_command("key", "list"), timeout=60),
+        call(garage_command("key", "create", key_name), timeout=60),
+        call(garage_command("key", "info", key_name), timeout=60),
+    ]
+
+
+def test_ensure_access_key_list_failure():
+    with (
+        patch(
+            "iot_deploy.garage.run_command",
+            side_effect=RuntimeError("Garage unavailable"),
+        ) as mock_run,
+        pytest.raises(
+            RuntimeError,
+            match="Failed to list Garage Access Keys",
+        ),
+    ):
+        ensure_access_key("gitlab-storage")
+
+    mock_run.assert_called_once()
+
+
+def test_ensure_bucket_permission_existing():
+    key_info = "RWO  some-id  gitlab-artifacts"
+
+    with patch(
+        "iot_deploy.garage.run_command",
+        return_value=key_info,
+    ) as mock_run:
+        ensure_bucket_permission("gitlab-artifacts", "gitlab-storage")
+
+    mock_run.assert_called_once_with(
+        garage_command("key", "info", "gitlab-storage"),
+        timeout=60,
+    )
+
+
+def test_ensure_bucket_permission_grants_missing():
+    with patch(
+        "iot_deploy.garage.run_command",
+        side_effect=["", ""],
+    ) as mock_run:
+        ensure_bucket_permission("gitlab-artifacts", "gitlab-storage")
+
+    assert mock_run.call_args_list == [
+        call(garage_command("key", "info", "gitlab-storage"), timeout=60),
+        call(
+            garage_command(
+                "bucket",
+                "allow",
+                "--read",
+                "--write",
+                "--owner",
+                "gitlab-artifacts",
+                "--key",
+                "gitlab-storage",
+            ),
+            timeout=60,
+        ),
+    ]
