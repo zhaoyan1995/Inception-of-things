@@ -1,3 +1,5 @@
+import json
+import secrets
 import base64
 from pathlib import Path
 from iot_deploy.commands import run_command
@@ -102,3 +104,42 @@ def get_secret_field(secret_name: str, field: str, namespace: str = GITLAB_NAMES
     if not decoded:
         raise RuntimeError("decoded content is empty!")
     return decoded
+
+def create_secret(secret_name: str, data: dict[str, str], namespace: str = GITLAB_NAMESPACE) -> None:
+    """Create secret for a specific service"""
+    if not data:
+        raise ValueError("Secret data cannot be empty.")
+    encoded_data = {
+        key: base64.b64encode(value.encode("utf-8")).decode("ascii")
+        for key, value in data.items()
+    }
+    manifest = json.dumps(
+        {
+            "apiVersion": "v1",
+            "kind": "Secret",
+            "metadata": {"name": secret_name, "namespace": namespace},
+            "type": "Opaque",
+            "data": encoded_data,
+        }
+    )
+
+    try:
+        run_command(
+            ["kubectl", "create", "-f", "-"],
+            input_text=manifest,
+            timeout=30,
+            sensitive=True,
+        )
+    except RuntimeError as exc:
+        raise RuntimeError(f"Failed to create Secret: {secret_name}") from exc
+
+def ensure_password_secret(secret_name: str, namespace: str = GITLAB_NAMESPACE) -> None:
+    """Ensure a Kubernetes password Secret exists without overwriting it."""
+    if secret_exists(secret_name, namespace):
+        print(f"secret exists: {secret_name}") 
+    else:
+        print(f"Creating Secret: {secret_name}")
+        password = secrets.token_hex(24)
+        create_secret(secret_name, {"password": password}, namespace)
+    get_secret_field(secret_name, "password", namespace)
+    print(f"Secret password field verified: {secret_name}")
