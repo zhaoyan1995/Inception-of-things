@@ -1,3 +1,4 @@
+import base64
 from pathlib import Path
 from iot_deploy.commands import run_command
 from iot_deploy.config import GITLAB_NAMESPACE
@@ -61,3 +62,43 @@ def exec_in_pod(
 
     args.extend([pod, "--", *command])
     return run_command(args, timeout=timeout)
+
+def secret_exists(secret_name: str, namespace: str = GITLAB_NAMESPACE) -> bool:
+    """Return True if the Secret exists, False if it is missing."""
+    try:
+        result = run_command(
+            ["kubectl", "get", "secret", secret_name, "-n", namespace, "--ignore-not-found", "-o", "name"],
+            timeout=30,
+        )
+    except RuntimeError as exc:
+        raise RuntimeError(f"Could not query Secret: {secret_name}") from exc
+
+    secret = result.strip()
+    if secret == f"secret/{secret_name}":
+        return True
+    elif secret == "":
+        return False
+    else:
+        raise RuntimeError(f"Unexpected Secret lookup result:{result}")
+
+def get_secret_field(secret_name: str, field: str, namespace: str = GITLAB_NAMESPACE) -> str:
+    """Read and base64-decode a field from a Kubernetes Secret."""
+    try:
+        result =  run_command(
+            ["kubectl", "get", "secret", secret_name, "-n", namespace, "-o", f"jsonpath={{.data.{field}}}"],
+            timeout=30,
+            sensitive=True,
+        )
+        encoded = result.strip()
+    except RuntimeError as exc:
+        raise RuntimeError(f"Failed to read Secret '{secret_name}' field '{field}'."
+        ) from exc
+
+    if not encoded:
+        raise RuntimeError(f"Secret '{secret_name}' has no '{field}' field.")
+
+    decoded = base64.b64decode(encoded).decode("utf-8")
+
+    if not decoded:
+        raise RuntimeError("decoded content is empty!")
+    return decoded
