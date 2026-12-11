@@ -19,3 +19,19 @@ REQUIRED_TOOLS = [
 ]
 
 GITLAB_NAMESPACE = "gitlab"
+
+
+GARAGE_KEY_NAME = "gitlab-storage"
+GARAGE_SECRET_NAME = "gitlab-object-storage"
+
+GARAGE_BUCKETS = (
+    "gitlab-artifacts",
+    "git-lfs",
+    "gitlab-uploads",
+    "gitlab-packages",
+    "gitlab-mr-diffs",
+    "gitlab-terraform-state",
+    "gitlab-ci-secure-files",
+    "gitlab-backups",
+    "tmp",
+)

@@ -1,5 +1,8 @@
+import base64
+import json
+
 from iot_deploy.commands import run_command
-from iot_deploy.config import GITLAB_NAMESPACE
+from iot_deploy.config import GARAGE_BUCKETS, GARAGE_KEY_NAME, GITLAB_NAMESPACE
 
 
 def has_bucket(output: str, bucket_name: str) -> bool:
@@ -175,3 +178,116 @@ def ensure_bucket_permission(bucket_name: str, key_name: str) -> None:
         ),
         timeout=60,
     )
+
+
+def get_garage_credentials(key_name: str) -> dict[str, str]:
+    """Retrieve Garage S3 credentials without logging secrets."""
+    print("Retrieving Garage S3 credentials...")
+
+    try:
+        output = run_command(
+            garage_command("key", "info", "--show-secret", key_name),
+            timeout=60,
+            sensitive=True,
+        )
+    except (RuntimeError, TimeoutError) as exc:
+        raise RuntimeError("Failed to retrieve Garage credentials.") from exc
+
+    credentials = parse_garage_credentials(output)
+
+    print("Garage S3 credentials retrieved successfully.")
+    return credentials
+
+
+def ensure_object_storage_secret(
+    key_name: str = "gitlab-storage",
+    secret_name: str = "gitlab-object-storage",
+) -> None:
+    """Create the GitLab S3 Secret if missing; verify it if present."""
+
+    # Query the Secret. JSON output lets us distinguish NotFound
+    # from other Kubernetes errors without hiding failures.
+    result = run_command(
+        [
+            "kubectl",
+            "get",
+            "secret",
+            secret_name,
+            "-n",
+            GITLAB_NAMESPACE,
+            "--ignore-not-found",
+            "-o",
+            "json",
+        ],
+        timeout=60,
+    )
+
+    if result.strip():
+        secret = json.loads(result)
+        config_value = secret.get("data", {}).get("config")
+
+        if not config_value:
+            raise RuntimeError("Secret is missing the config field.")
+
+        print(f"Object Storage Secret already exists: {secret_name}")
+        print("Object Storage Secret config verified.")
+        return
+
+    print(f"Object Storage Secret is missing: {secret_name}")
+
+    credentials = get_garage_credentials(key_name)
+    s3_config = build_s3_config(credentials) + "\n"
+
+    # Kubernetes Secret.data requires base64-encoded values.
+    encoded_config = base64.b64encode(s3_config.encode("utf-8")).decode("ascii")
+
+    secret_manifest = {
+        "apiVersion": "v1",
+        "kind": "Secret",
+        "metadata": {
+            "name": secret_name,
+            "namespace": GITLAB_NAMESPACE,
+        },
+        "type": "Opaque",
+        "data": {
+            "config": encoded_config,
+        },
+    }
+
+    print("Creating GitLab Object Storage Secret...")
+
+    run_command(
+        ["kubectl", "create", "-f", "-"],
+        input_text=json.dumps(secret_manifest),
+        timeout=60,
+        sensitive=True,
+    )
+
+    print("GitLab Object Storage Secret created.")
+
+
+def configure_garage_storage() -> None:
+    """Configure Garage buckets, access key, permissions, and S3 Secret."""
+    print("=== Ensuring Garage Buckets ===")
+
+    # First pass: create all required buckets.
+    for bucket_name in GARAGE_BUCKETS:
+        ensure_bucket(bucket_name)
+
+    print("=== Ensuring Garage Access Key ===")
+    ensure_access_key(GARAGE_KEY_NAME)
+
+    print("=== Ensuring Garage Buckets and Permissions ===")
+
+    # Second pass: verify buckets and grant RWO permissions.
+    for bucket_name in GARAGE_BUCKETS:
+        ensure_bucket(bucket_name)
+        ensure_bucket_permission(bucket_name, GARAGE_KEY_NAME)
+
+    print("=== Ensuring GitLab Object Storage Secret ===")
+    ensure_object_storage_secret(
+        key_name=GARAGE_KEY_NAME,
+        secret_name="gitlab-object-storage",
+    )
+
+    print("Garage storage configuration completed.")
