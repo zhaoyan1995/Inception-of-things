@@ -103,3 +103,75 @@ def ensure_bucket(bucket_name: str) -> None:
     )
 
     print(f"Bucket created and verified: {bucket_name}")
+
+
+def has_access_key(output: str, key_name: str) -> bool:
+    """Check whether an access key exists in Garage CLI output."""
+    for line in output.splitlines():
+        parts = line.split()
+        if len(parts) >= 3 and parts[2] == key_name:
+            return True
+    return False
+
+
+def ensure_access_key(key_name: str) -> None:
+    """Ensure a Garage access key exists and can be retrieved."""
+    print(f"Checking Garage Access Key: {key_name}")
+
+    try:
+        key_list = run_command(
+            garage_command("key", "list"),
+            timeout=60,
+        )
+    except (RuntimeError, TimeoutError) as exc:
+        raise RuntimeError("Failed to list Garage Access Keys.") from exc
+
+    if has_access_key(key_list, key_name):
+        print(f"Key already exists: {key_name}")
+    else:
+        print(f"Creating Garage Key: {key_name}")
+        run_command(
+            garage_command("key", "create", key_name),
+            timeout=60,
+        )
+
+    try:
+        run_command(
+            garage_command("key", "info", key_name),
+            timeout=60,
+        )
+    except (RuntimeError, TimeoutError) as exc:
+        raise RuntimeError(f"Failed to verify Garage Key: {key_name}") from exc
+
+
+def ensure_bucket_permission(bucket_name: str, key_name: str) -> None:
+    """Ensure an access key has read, write, and owner permissions."""
+    print(f"Checking permissions: {key_name} -> {bucket_name}")
+
+    try:
+        key_info = run_command(
+            garage_command("key", "info", key_name),
+            timeout=60,
+        )
+    except (RuntimeError, TimeoutError) as exc:
+        raise RuntimeError(f"Failed to get Key information: {key_name}") from exc
+
+    if has_rwo_permission(key_info, bucket_name):
+        print(f"RWO permissions already exist: {bucket_name}")
+        return
+
+    print(f"Granting RWO permissions: {key_name} -> {bucket_name}")
+
+    run_command(
+        garage_command(
+            "bucket",
+            "allow",
+            "--read",
+            "--write",
+            "--owner",
+            bucket_name,
+            "--key",
+            key_name,
+        ),
+        timeout=60,
+    )
