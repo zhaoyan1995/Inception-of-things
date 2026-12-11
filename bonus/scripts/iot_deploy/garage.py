@@ -1,3 +1,7 @@
+from iot_deploy.commands import run_command
+from iot_deploy.config import GITLAB_NAMESPACE
+
+
 def has_bucket(output: str, bucket_name: str) -> bool:
     for line in output.splitlines():
         parts = line.split()
@@ -48,3 +52,54 @@ def parse_garage_credentials(output: str) -> dict[str, str]:
         "access_key_id": access_key_id,
         "secret_access_key": secret_access_key,
     }
+
+
+def garage_command(*args: str) -> list[str]:
+    """Build a Garage CLI command executed inside the Kubernetes pod."""
+    return [
+        "kubectl",
+        "exec",
+        "-n",
+        GITLAB_NAMESPACE,
+        "-c",
+        "garage",
+        "garage-0",
+        "--",
+        "/garage",
+        *args,
+    ]
+
+
+def ensure_bucket(bucket_name: str) -> None:
+    """Ensure a Garage bucket exists, creating and verifying it if necessary."""
+    print(f"Checking Garage Bucket: {bucket_name}")
+
+    # 1. List existing buckets
+    try:
+        bucket_list = run_command(
+            garage_command("bucket", "list"),
+            timeout=60,
+        )
+    except RuntimeError as exc:
+        raise RuntimeError("Failed to list Garage Buckets.") from exc
+
+    # 2. Skip creation if the bucket already exists
+    if has_bucket(bucket_list, bucket_name):
+        print(f"Bucket already exists: {bucket_name}")
+        return
+
+    # 3. Create the missing bucket
+    print(f"Creating Garage Bucket: {bucket_name}")
+
+    run_command(
+        garage_command("bucket", "create", bucket_name),
+        timeout=60,
+    )
+
+    # 4. Verify the bucket was created successfully
+    run_command(
+        garage_command("bucket", "info", bucket_name),
+        timeout=60,
+    )
+
+    print(f"Bucket created and verified: {bucket_name}")

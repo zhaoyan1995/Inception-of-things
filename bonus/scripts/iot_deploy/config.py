@@ -17,3 +17,5 @@ REQUIRED_TOOLS = [
     "curl",
     "base64",
 ]
+
+GITLAB_NAMESPACE = "gitlab"
