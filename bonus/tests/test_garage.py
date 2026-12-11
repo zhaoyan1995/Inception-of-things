@@ -1,6 +1,10 @@
+from unittest.mock import call, patch
+
 import pytest
 from iot_deploy.garage import (
     build_s3_config,
+    ensure_bucket,
+    garage_command,
     has_bucket,
     has_rwo_permission,
     parse_garage_credentials,
@@ -54,3 +58,51 @@ def test_build_s3_config():
     assert "aws_access_key_id: GK123456" in config
     assert "aws_secret_access_key: secret_abc_999" in config
     assert "path_style: true" in config
+
+
+def test_ensure_bucket_existing():
+    bucket_name = "gitlab-artifacts"
+    bucket_list = f"some-id  2026-12-11  {bucket_name}"
+
+    with patch(
+        "iot_deploy.garage.run_command",
+        return_value=bucket_list,
+    ) as mock_run:
+        ensure_bucket(bucket_name)
+
+    mock_run.assert_called_once_with(
+        garage_command("bucket", "list"),
+        timeout=60,
+    )
+
+
+def test_ensure_bucket_creates_missing():
+    bucket_name = "gitlab-artifacts"
+
+    with patch(
+        "iot_deploy.garage.run_command",
+        side_effect=["", "", ""],
+    ) as mock_run:
+        ensure_bucket(bucket_name)
+
+    assert mock_run.call_args_list == [
+        call(garage_command("bucket", "list"), timeout=60),
+        call(garage_command("bucket", "create", bucket_name), timeout=60),
+        call(garage_command("bucket", "info", bucket_name), timeout=60),
+    ]
+
+
+def test_ensure_bucket_list_failure():
+    with (
+        patch(
+            "iot_deploy.garage.run_command",
+            side_effect=RuntimeError("Kubernetes unavailable"),
+        ) as mock_run,
+        pytest.raises(
+            RuntimeError,
+            match="Failed to list Garage Buckets",
+        ),
+    ):
+        ensure_bucket("gitlab-artifacts")
+
+    mock_run.assert_called_once()
