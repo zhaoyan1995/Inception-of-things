@@ -17,4 +17,3 @@ REQUIRED_TOOLS = [
     "curl",
     "base64",
 ]
-

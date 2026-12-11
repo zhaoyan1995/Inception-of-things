@@ -1,6 +1,7 @@
 import subprocess
 import shutil
 
+
 def run_command(
     args: list[str],
     timeout: int = 60,
@@ -23,6 +24,7 @@ def run_command(
 
     return result.stdout
 
+
 def check_tools(tools: list[str]) -> None:
     """Check that all required CLI tools are installed in PATH"""
     missing = []
@@ -33,4 +35,3 @@ def check_tools(tools: list[str]) -> None:
     if len(missing) > 0:
         tools_str = ", ".join(missing)
         raise RuntimeError(f"Missing required tools: {tools_str}")
-
