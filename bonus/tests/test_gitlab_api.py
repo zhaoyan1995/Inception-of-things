@@ -107,20 +107,54 @@ def test_ensure_gitlab_project_existing():
     ):
         ensure_gitlab_project()
 
+def test_ensure_gitlab_project_creates_missing():
+    with (
+        patch(
+            "iot_deploy.gitlab_api.gitlab_api_get",
+            side_effect=[404, 200],
+        ) as mock_get,
+        patch(
+            "iot_deploy.gitlab_api.get_gitlab_group_id",
+            return_value=2,
+        ),
+        patch(
+            "iot_deploy.gitlab_api.gitlab_api_post",
+            return_value=201,
+        ) as mock_post,
+    ):
+        ensure_gitlab_project()
 
-def test_ensure_gitlab_project_missing():
+    mock_post.assert_called_once_with(
+        "projects",
+        {
+            "name": "gitops",
+            "path": "gitops",
+            "namespace_id": "2",
+        },
+    )
+
+    assert mock_get.call_count == 2
+
+def test_ensure_gitlab_project_creation_failure():
     with (
         patch(
             "iot_deploy.gitlab_api.gitlab_api_get",
             return_value=404,
         ),
+        patch(
+            "iot_deploy.gitlab_api.get_gitlab_group_id",
+            return_value=2,
+        ),
+        patch(
+            "iot_deploy.gitlab_api.gitlab_api_post",
+            return_value=403,
+        ),
         pytest.raises(
             RuntimeError,
-            match="Project creation is not implemented yet",
+            match="project creation returned HTTP 403",
         ),
     ):
         ensure_gitlab_project()
-
 
 def test_configure_gitlab_api():
     with (
