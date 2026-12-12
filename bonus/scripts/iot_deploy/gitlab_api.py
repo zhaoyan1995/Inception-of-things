@@ -1,4 +1,5 @@
 import base64
+import json
 
 from iot_deploy.commands import run_command
 from iot_deploy.config import GITLAB_NAMESPACE
@@ -88,6 +89,46 @@ def gitlab_api_get(endpoint: str) -> int:
     """Perform an authenticated GET request."""
     return gitlab_api_request("GET", endpoint)
 
+def gitlab_api_get_json(endpoint: str) -> dict:
+    """Fetch and parse a JSON object from the GitLab API."""
+    token = get_gitlab_token()
+
+    # Pass the token through stdin, not command-line arguments.
+    curl_config = f'header = "PRIVATE-TOKEN: {token}"\n'
+
+    args = [
+        "curl",
+        "--config",
+        "-",
+        "--silent",
+        "--show-error",
+        "--fail-with-body",
+        "--request",
+        "GET",
+        f"{GITLAB_API_URL}/{endpoint.lstrip('/')}",
+    ]
+
+    try:
+        output = run_command(
+            args,
+            input_text=curl_config,
+            timeout=60,
+            sensitive=True,
+        )
+
+        response = json.loads(output)
+
+    except (RuntimeError, TimeoutError, json.JSONDecodeError) as exc:
+        raise RuntimeError(
+            "Failed to fetch JSON from GitLab API."
+        ) from exc
+
+    if not isinstance(response, dict):
+        raise TypeError(
+            "GitLab API returned an unexpected JSON structure."
+        )
+
+    return response
 
 def gitlab_api_post(
     endpoint: str,
@@ -168,3 +209,15 @@ def configure_gitlab_api() -> None:
 
     print("=== Ensuring GitLab GitOps Project ===")
     ensure_gitlab_project()
+
+def get_gitlab_group_id() -> int:
+    """Get the numeric ID of the GitLab 'iot' group."""
+    group = gitlab_api_get_json("groups/iot")
+
+    group_id = group.get("id")
+
+    if type(group_id) is not int or group_id <= 0:
+        raise ValueError("Invalid GitLab Group ID.")
+
+    return group_id
+
