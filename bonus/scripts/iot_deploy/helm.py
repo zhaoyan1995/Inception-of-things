@@ -86,3 +86,45 @@ def deploy_garage() -> None:
             command_timeout=360,
         )
         wait_rollout("statefulset/garage", namespace=GITLAB_NAMESPACE, timeout=300)      
+
+def deploy_gitlab() -> None:
+    """Preparing GitLab Helm Chart"""
+    run_command(["helm", "repo", "add", "gitlab", "https://charts.gitlab.io/", "--force-update"],
+        timeout=120,
+    )
+    run_command(["helm", "repo", "update", "gitlab"], timeout=120)
+
+    with tempfile.TemporaryDirectory() as tmpdir: 
+        gitlab_chart_dir = Path(tmpdir)
+
+        run_command(["helm", "pull", "gitlab/gitlab", "--version", "10.6.3", "--untar", "--untardir", str(gitlab_chart_dir)],
+            timeout=180,
+        )
+
+        gitlab_chart = gitlab_chart_dir / "gitlab"
+
+        value_path = CONFS_DIR / "gitlab-values.yaml"
+
+        helm_lint(gitlab_chart, value_path)
+
+        helm_upgrade_install(
+            "gitlab",
+            gitlab_chart,
+            value_path,
+            namespace=GITLAB_NAMESPACE,
+            helm_timeout="15m",
+            command_timeout=960,
+        )
+
+    workloads = (
+        "deployment/gitlab-webservice-default",
+        "deployment/gitlab-sidekiq-all-in-1-v2",
+        "deployment/gitlab-gitlab-shell",
+        "deployment/gitlab-kas",
+        "statefulset/gitlab-gitaly",
+    )
+
+    for workload in workloads:
+        wait_rollout(workload, namespace=GITLAB_NAMESPACE, timeout=300)      
+
+
