@@ -5,6 +5,7 @@ import pytest
 from iot_deploy.config import CONFS_DIR, GITLAB_NAMESPACE
 from iot_deploy.helm import (
     deploy_garage,
+    deploy_gitlab,
     helm_lint,
     helm_upgrade_install,
     parse_chart_version,
@@ -137,5 +138,102 @@ def test_deploy_garage_unexpected_version(tmp_path: Path):
         deploy_garage()
 
     mock_lint.assert_not_called()
+    mock_upgrade.assert_not_called()
+    mock_wait.assert_not_called()
+
+def test_deploy_gitlab_success(tmp_path: Path):
+    fake_chart = tmp_path / "gitlab"
+    expected_values = CONFS_DIR / "gitlab-values.yaml"
+
+    with (
+        patch("iot_deploy.helm.tempfile.TemporaryDirectory") as mock_tmpdir,
+        patch("iot_deploy.helm.run_command", side_effect=["", "", ""]) as mock_run,
+        patch("iot_deploy.helm.helm_lint") as mock_lint,
+        patch("iot_deploy.helm.helm_upgrade_install") as mock_upgrade,
+        patch("iot_deploy.helm.wait_rollout") as mock_wait,
+    ):
+        mock_tmpdir.return_value.__enter__.return_value = str(tmp_path)
+        deploy_gitlab()
+
+    assert mock_run.call_args_list == [
+        call(
+            [
+                "helm",
+                "repo",
+                "add",
+                "gitlab",
+                "https://charts.gitlab.io/",
+                "--force-update",
+            ],
+            timeout=120,
+        ),
+        call(["helm", "repo", "update", "gitlab"], timeout=120),
+        call(
+            [
+                "helm",
+                "pull",
+                "gitlab/gitlab",
+                "--version",
+                "10.6.3",
+                "--untar",
+                "--untardir",
+                str(tmp_path),
+            ],
+            timeout=180,
+        ),
+    ]
+    mock_lint.assert_called_once_with(fake_chart, expected_values)
+    mock_upgrade.assert_called_once_with(
+        "gitlab",
+        fake_chart,
+        expected_values,
+        namespace=GITLAB_NAMESPACE,
+        helm_timeout="15m",
+        command_timeout=960,
+    )
+    assert mock_wait.call_args_list == [
+        call(
+            "deployment/gitlab-webservice-default",
+            namespace=GITLAB_NAMESPACE,
+            timeout=300,
+        ),
+        call(
+            "deployment/gitlab-sidekiq-all-in-1-v2",
+            namespace=GITLAB_NAMESPACE,
+            timeout=300,
+        ),
+        call(
+            "deployment/gitlab-gitlab-shell",
+            namespace=GITLAB_NAMESPACE,
+            timeout=300,
+        ),
+        call(
+            "deployment/gitlab-kas",
+            namespace=GITLAB_NAMESPACE,
+            timeout=300,
+        ),
+        call(
+            "statefulset/gitlab-gitaly",
+            namespace=GITLAB_NAMESPACE,
+            timeout=300,
+        ),
+    ]
+
+
+def test_deploy_gitlab_lint_failure_stops_upgrade(tmp_path: Path):
+    with (
+        patch("iot_deploy.helm.tempfile.TemporaryDirectory") as mock_tmpdir,
+        patch("iot_deploy.helm.run_command", side_effect=["", "", ""]),
+        patch(
+            "iot_deploy.helm.helm_lint",
+            side_effect=RuntimeError("lint failed"),
+        ),
+        patch("iot_deploy.helm.helm_upgrade_install") as mock_upgrade,
+        patch("iot_deploy.helm.wait_rollout") as mock_wait,
+        pytest.raises(RuntimeError, match="lint failed"),
+    ):
+        mock_tmpdir.return_value.__enter__.return_value = str(tmp_path)
+        deploy_gitlab()
+
     mock_upgrade.assert_not_called()
     mock_wait.assert_not_called()
