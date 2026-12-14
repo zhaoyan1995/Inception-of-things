@@ -1,10 +1,10 @@
 from iot_deploy.commands import check_tools
 from iot_deploy.config import REQUIRED_TOOLS, GITLAB_NAMESPACE 
-from iot_deploy.k8s import check_cluster, ensure_password_secret
-from iot_deploy.infra import deploy_infraa
+from iot_deploy.k8s import check_cluster, ensure_namespace, ensure_password_secret
+from iot_deploy.infra import deploy_infra
 from iot_deploy.garage import configure_garage_storage
 from iot_deploy.helm import deploy_garage, deploy_gitlab
-from iot_deploy.gitlab_api import gitlab_api_get, gitlab_api_post, ensure_gitlab_group, ensure_gitlab_project
+from iot_deploy.gitlab_api import ensure_gitlab_group, ensure_gitlab_project
 
 def main() -> None:
     print("=== IoT Bonus Deployment ===")
