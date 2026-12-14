@@ -30,7 +30,7 @@ def ensure_argocd_repo_secret(
     repo_url: str = "http://gitlab-webservice-default.gitlab.svc.cluster.local:8181/iot/gitops.git",
     username: str = "oauth2",
 ) -> None:
-    if secret_exists("argocd-gitlab-repo", "argocd"):
+    if secret_exists(secret_name, namespace):
         print(f"secret exists: {secret_name}")
     else:
         print(f"Creating Secret: {secret_name}")

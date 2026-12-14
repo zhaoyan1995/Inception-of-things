@@ -28,6 +28,7 @@ USE_COLOR = sys.stdout.isatty()
 CYAN = "\033[1;36m" if USE_COLOR else ""
 BLUE = "\033[1;34m" if USE_COLOR else ""
 GREEN = "\033[1;32m" if USE_COLOR else ""
+YELLOW = "\033[1;33m" if USE_COLOR else ""
 RED = "\033[1;31m" if USE_COLOR else ""
 RESET = "\033[0m" if USE_COLOR else ""
 

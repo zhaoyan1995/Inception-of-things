@@ -123,6 +123,7 @@ def deploy_gitlab() -> None:
         "deployment/gitlab-gitlab-shell",
         "deployment/gitlab-kas",
         "statefulset/gitlab-gitaly",
+        "deployment/gitlab-toolbox",
     )
 
     for workload in workloads:
