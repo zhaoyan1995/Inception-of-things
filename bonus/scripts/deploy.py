@@ -4,7 +4,8 @@ from iot_deploy.k8s import check_cluster, ensure_namespace, ensure_password_secr
 from iot_deploy.infra import deploy_infra
 from iot_deploy.garage import configure_garage_storage
 from iot_deploy.helm import deploy_garage, deploy_gitlab
-from iot_deploy.gitlab_api import ensure_gitlab_group, ensure_gitlab_project
+from iot_deploy.gitlab_api import configure_gitlab_api
+from iot_deploy.port_forward import gitlab_port_forward
 
 def main() -> None:
     print("=== IoT Bonus Deployment ===")
@@ -37,9 +38,9 @@ def main() -> None:
     print("GitLab workloads are ready!")
 
     print("Step 9:===Ensuring GitLab Group and GitLab project exist===")
-    ensure_gitlab_group()
-    ensure_gitlab_project()
-  
+    with gitlab_port_forward():
+        configure_gitlab_api()
+ 
 
 if __name__ == "__main__":
     main()
