@@ -217,6 +217,11 @@ def test_deploy_gitlab_success(tmp_path: Path):
             namespace=GITLAB_NAMESPACE,
             timeout=300,
         ),
+        call(
+            "deployment/gitlab-toolbox",
+            namespace=GITLAB_NAMESPACE,
+            timeout=300,
+        ),
     ]
 
 
