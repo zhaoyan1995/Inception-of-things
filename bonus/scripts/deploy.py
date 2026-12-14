@@ -5,6 +5,11 @@ from iot_deploy.commands import check_tools
 from iot_deploy.config import GITLAB_NAMESPACE, REQUIRED_TOOLS
 from iot_deploy.garage import configure_garage_storage
 from iot_deploy.gitlab_api import configure_gitlab_api
+from iot_deploy.gitlab_bootstrap import (
+    ensure_gitlab_api_token,
+    verify_gitlab_api_token,
+)
+from iot_deploy.gitops import ensure_gitops_repository
 from iot_deploy.helm import deploy_garage, deploy_gitlab
 from iot_deploy.infra import deploy_infra
 from iot_deploy.k8s import (
@@ -13,10 +18,6 @@ from iot_deploy.k8s import (
     ensure_password_secret,
 )
 from iot_deploy.port_forward import gitlab_port_forward
-from iot_deploy.gitlab_bootstrap import (
-    ensure_gitlab_api_token,
-    verify_gitlab_api_token,
-)
 
 USE_COLOR = sys.stdout.isatty()
 CYAN = "\033[1;36m" if USE_COLOR else ""
@@ -74,14 +75,15 @@ def main() -> None:
     deploy_gitlab()
     print_ok("GitLab workloads are ready.")
 
-    print_step(9, "Initializing GitLab API")
+    print_step(9, "Initializing GitLab API and GitOps repository")
 
     ensure_gitlab_api_token()
 
     with gitlab_port_forward():
         verify_gitlab_api_token()
         configure_gitlab_api()
-
+        ensure_gitops_repository()
+    
     print_step(10, "Deploying Argo CD Application")
     deploy_argocd_application()
     sync_status, health_status = get_application_status()
