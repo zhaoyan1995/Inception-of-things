@@ -13,6 +13,10 @@ from iot_deploy.k8s import (
     ensure_password_secret,
 )
 from iot_deploy.port_forward import gitlab_port_forward
+from iot_deploy.gitlab_bootstrap import (
+    ensure_gitlab_api_token,
+    verify_gitlab_api_token,
+)
 
 USE_COLOR = sys.stdout.isatty()
 CYAN = "\033[1;36m" if USE_COLOR else ""
@@ -70,8 +74,12 @@ def main() -> None:
     deploy_gitlab()
     print_ok("GitLab workloads are ready.")
 
-    print_step(9, "Ensuring GitLab Group & GitOps Project")
+    print_step(9, "Initializing GitLab API")
+
+    ensure_gitlab_api_token()
+
     with gitlab_port_forward():
+        verify_gitlab_api_token()
         configure_gitlab_api()
 
     print_step(10, "Deploying Argo CD Application")
