@@ -5,6 +5,7 @@ from iot_deploy.commands import run_command
 from iot_deploy.config import CONFS_DIR, GITLAB_NAMESPACE
 from iot_deploy.k8s import wait_rollout
 
+
 def parse_chart_version(chart_output: str) -> str:
     """Extract the version field from 'helm show chart' output"""
     for line in chart_output.splitlines():
