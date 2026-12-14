@@ -86,6 +86,11 @@ def main() -> None:
 if __name__ == "__main__":
     try:
         main()
-    except Exception as exc:
-        print(f"\n{RED}✗ Deployment failed: {exc}{RESET}", file=sys.stderr)
+    except (RuntimeError, TimeoutError, OSError, ValueError) as exc:
+        print(
+            f"\n{RED}✗ Deployment failed: {exc}{RESET}",
+            file=sys.stderr,
+        )
         sys.exit(1)
+
+

@@ -1,7 +1,9 @@
 import json
+
 from iot_deploy.commands import run_command
+from iot_deploy.config import CONFS_DIR
 from iot_deploy.k8s import apply_manifest
-from iot_deploy.config import GITLAB_NAMESPACE, CONFS_DIR
+
 
 def deploy_argocd_application() -> None:
     try:

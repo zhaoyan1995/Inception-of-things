@@ -1,5 +1,6 @@
-from iot_deploy.k8s import apply_manifest, wait_rollout, exec_in_pod
-from iot_deploy.config import GITLAB_NAMESPACE, CONFS_DIR
+from iot_deploy.config import CONFS_DIR, GITLAB_NAMESPACE
+from iot_deploy.k8s import apply_manifest, exec_in_pod, wait_rollout
+
 
 def deploy_postgresql() -> None:
     """ Deploy and verify PostgreSQL. """

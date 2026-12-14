@@ -1,9 +1,11 @@
+import base64
 import json
 import secrets
-import base64
 from pathlib import Path
+
 from iot_deploy.commands import run_command
 from iot_deploy.config import GITLAB_NAMESPACE
+
 
 def check_cluster()  -> None:
     """Verify that the Kubernetes cluster is accessible."""
