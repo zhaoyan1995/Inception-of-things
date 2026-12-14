@@ -1,6 +1,11 @@
 import sys
 
-from iot_deploy.argocd import deploy_argocd_application, get_application_status
+from iot_deploy.argocd import (
+        deploy_argocd_application, 
+        get_application_status,
+        ensure_argocd_repo_secret,
+        wait_for_application_sync,
+)    
 from iot_deploy.commands import check_tools
 from iot_deploy.config import GITLAB_NAMESPACE, REQUIRED_TOOLS
 from iot_deploy.garage import configure_garage_storage
@@ -23,7 +28,6 @@ USE_COLOR = sys.stdout.isatty()
 CYAN = "\033[1;36m" if USE_COLOR else ""
 BLUE = "\033[1;34m" if USE_COLOR else ""
 GREEN = "\033[1;32m" if USE_COLOR else ""
-YELLOW = "\033[1;33m" if USE_COLOR else ""
 RED = "\033[1;31m" if USE_COLOR else ""
 RESET = "\033[0m" if USE_COLOR else ""
 
@@ -85,8 +89,9 @@ def main() -> None:
         ensure_gitops_repository()
     
     print_step(10, "Deploying Argo CD Application")
+    ensure_argocd_repo_secret()
     deploy_argocd_application()
-    sync_status, health_status = get_application_status()
+    sync_status, health_status = wait_for_application_sync()
     color = GREEN if (sync_status == "Synced" and health_status == "Healthy") else YELLOW
     print(f"{color}Argo CD status: sync={sync_status}, health={health_status}{RESET}")
 

@@ -107,7 +107,13 @@ def get_secret_field(secret_name: str, field: str, namespace: str = GITLAB_NAMES
         raise RuntimeError("decoded content is empty!")
     return decoded
 
-def create_secret(secret_name: str, data: dict[str, str], namespace: str = GITLAB_NAMESPACE) -> None:
+def create_secret(
+        secret_name: str, 
+        data: dict[str, str], 
+        namespace: str = GITLAB_NAMESPACE,
+        *,
+        labels: dict[str, str] | None = None,
+    ) -> None:
     """Create secret for a specific service"""
     if not data:
         raise ValueError("Secret data cannot be empty.")
@@ -115,11 +121,15 @@ def create_secret(secret_name: str, data: dict[str, str], namespace: str = GITLA
         key: base64.b64encode(value.encode("utf-8")).decode("ascii")
         for key, value in data.items()
     }
+    metadata: dict[str, object] = {"name": secret_name, "namespace": namespace}
+    if labels:
+        metadata["labels"] = labels
+    
     manifest = json.dumps(
         {
             "apiVersion": "v1",
             "kind": "Secret",
-            "metadata": {"name": secret_name, "namespace": namespace},
+            "metadata": metadata,
             "type": "Opaque",
             "data": encoded_data,
         }
