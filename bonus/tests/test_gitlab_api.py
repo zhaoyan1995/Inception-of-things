@@ -5,6 +5,8 @@ from iot_deploy.gitlab_api import (
     configure_gitlab_api,
     ensure_gitlab_group,
     ensure_gitlab_project,
+    get_gitlab_group_id,
+    gitlab_api_get_json,
     gitlab_api_request,
 )
 
@@ -105,20 +107,54 @@ def test_ensure_gitlab_project_existing():
     ):
         ensure_gitlab_project()
 
+def test_ensure_gitlab_project_creates_missing():
+    with (
+        patch(
+            "iot_deploy.gitlab_api.gitlab_api_get",
+            side_effect=[404, 200],
+        ) as mock_get,
+        patch(
+            "iot_deploy.gitlab_api.get_gitlab_group_id",
+            return_value=2,
+        ),
+        patch(
+            "iot_deploy.gitlab_api.gitlab_api_post",
+            return_value=201,
+        ) as mock_post,
+    ):
+        ensure_gitlab_project()
 
-def test_ensure_gitlab_project_missing():
+    mock_post.assert_called_once_with(
+        "projects",
+        {
+            "name": "gitops",
+            "path": "gitops",
+            "namespace_id": "2",
+        },
+    )
+
+    assert mock_get.call_count == 2
+
+def test_ensure_gitlab_project_creation_failure():
     with (
         patch(
             "iot_deploy.gitlab_api.gitlab_api_get",
             return_value=404,
         ),
+        patch(
+            "iot_deploy.gitlab_api.get_gitlab_group_id",
+            return_value=2,
+        ),
+        patch(
+            "iot_deploy.gitlab_api.gitlab_api_post",
+            return_value=403,
+        ),
         pytest.raises(
             RuntimeError,
-            match="Project creation is not implemented yet",
+            match="project creation returned HTTP 403",
         ),
     ):
         ensure_gitlab_project()
-
 
 def test_configure_gitlab_api():
     with (
@@ -129,3 +165,67 @@ def test_configure_gitlab_api():
 
     mock_group.assert_called_once()
     mock_project.assert_called_once()
+
+def test_gitlab_api_get_json_success():
+    with (
+        patch(
+            "iot_deploy.gitlab_api.get_gitlab_token",
+            return_value="fake-token",
+        ),
+        patch(
+            "iot_deploy.gitlab_api.run_command",
+            return_value='{"id": 2, "name": "iot", "path": "iot"}',
+        ) as mock_run,
+    ):
+        result = gitlab_api_get_json("groups/iot")
+
+    assert result == {
+        "id": 2,
+        "name": "iot",
+        "path": "iot",
+    }
+
+    args, kwargs = mock_run.call_args
+
+    assert "--fail-with-body" in args[0]
+    assert kwargs["sensitive"] is True
+    assert "fake-token" not in args[0]
+    assert "fake-token" in kwargs["input_text"]
+
+def test_gitlab_api_get_json_invalid_json():
+    with (
+        patch(
+            "iot_deploy.gitlab_api.get_gitlab_token",
+            return_value="fake-token",
+        ),
+        patch(
+            "iot_deploy.gitlab_api.run_command",
+            return_value="invalid json",
+        ),
+        pytest.raises(
+            RuntimeError,
+            match="Failed to fetch JSON",
+        ),
+    ):
+        gitlab_api_get_json("groups/iot")
+
+def test_get_gitlab_group_id_success():
+    with patch(
+        "iot_deploy.gitlab_api.gitlab_api_get_json",
+        return_value={"id": 2, "name": "iot"},
+    ):
+        assert get_gitlab_group_id() == 2
+
+
+@pytest.mark.parametrize("invalid_id", [None, "", 0, -1, True])
+def test_get_gitlab_group_id_invalid(invalid_id):
+    with (
+        patch(
+            "iot_deploy.gitlab_api.gitlab_api_get_json",
+            return_value={"id": invalid_id},
+        ),
+        pytest.raises(ValueError, match="Invalid GitLab Group ID"),
+    ):
+        get_gitlab_group_id()
+
+

@@ -1,4 +1,5 @@
 import base64
+import json
 
 from iot_deploy.commands import run_command
 from iot_deploy.config import GITLAB_NAMESPACE
@@ -88,6 +89,46 @@ def gitlab_api_get(endpoint: str) -> int:
     """Perform an authenticated GET request."""
     return gitlab_api_request("GET", endpoint)
 
+def gitlab_api_get_json(endpoint: str) -> dict:
+    """Fetch and parse a JSON object from the GitLab API."""
+    token = get_gitlab_token()
+
+    # Pass the token through stdin, not command-line arguments.
+    curl_config = f'header = "PRIVATE-TOKEN: {token}"\n'
+
+    args = [
+        "curl",
+        "--config",
+        "-",
+        "--silent",
+        "--show-error",
+        "--fail-with-body",
+        "--request",
+        "GET",
+        f"{GITLAB_API_URL}/{endpoint.lstrip('/')}",
+    ]
+
+    try:
+        output = run_command(
+            args,
+            input_text=curl_config,
+            timeout=60,
+            sensitive=True,
+        )
+
+        response = json.loads(output)
+
+    except (RuntimeError, TimeoutError, json.JSONDecodeError) as exc:
+        raise RuntimeError(
+            "Failed to fetch JSON from GitLab API."
+        ) from exc
+
+    if not isinstance(response, dict):
+        raise TypeError(
+            "GitLab API returned an unexpected JSON structure."
+        )
+
+    return response
 
 def gitlab_api_post(
     endpoint: str,
@@ -136,9 +177,8 @@ def ensure_gitlab_group() -> None:
 
     raise RuntimeError(f"Unexpected GitLab API status: {status}")
 
-
 def ensure_gitlab_project() -> None:
-    """Verify that the GitLab project 'iot/gitops' exists."""
+    """Ensure the GitLab project 'iot/gitops' exists."""
     project_path = "iot%2Fgitops"
 
     print("Checking GitLab project: iot/gitops")
@@ -150,16 +190,38 @@ def ensure_gitlab_project() -> None:
         return
 
     if status == 404:
-        raise RuntimeError(
-            "GitLab project does not exist: iot/gitops. "
-            "Project creation is not implemented yet."
+        print("Creating GitLab project: iot/gitops")
+
+        group_id = get_gitlab_group_id()
+
+        create_status = gitlab_api_post(
+            "projects",
+            {
+                "name": "gitops",
+                "path": "gitops",
+                "namespace_id": str(group_id),
+            },
         )
+
+        if create_status != 201:
+            raise RuntimeError(
+                f"GitLab project creation returned HTTP {create_status}"
+            )
+
+        verify_status = gitlab_api_get(f"projects/{project_path}")
+
+        if verify_status != 200:
+            raise RuntimeError(
+                "Failed to verify newly created GitLab project."
+            )
+
+        print("GitLab project created successfully: iot/gitops")
+        return
 
     if status in (401, 403):
         raise RuntimeError("GitLab API authentication or permission denied.")
 
     raise RuntimeError(f"Unexpected GitLab API status: {status}")
-
 
 def configure_gitlab_api() -> None:
     """Ensure the GitLab group and verify the GitOps project."""
@@ -168,3 +230,15 @@ def configure_gitlab_api() -> None:
 
     print("=== Ensuring GitLab GitOps Project ===")
     ensure_gitlab_project()
+
+def get_gitlab_group_id() -> int:
+    """Get the numeric ID of the GitLab 'iot' group."""
+    group = gitlab_api_get_json("groups/iot")
+
+    group_id = group.get("id")
+
+    if type(group_id) is not int or group_id <= 0:
+        raise ValueError("Invalid GitLab Group ID.")
+
+    return group_id
+
