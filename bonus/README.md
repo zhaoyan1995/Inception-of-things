@@ -8,7 +8,7 @@ Argo CD watches the local GitLab repository (`iot/gitops`) and deploys `wil42/pl
 
 ## Architecture
 
-All components run inside the K3d cluster (`k3d-iot`) created by **Part 3**:
+The diagram below shows how GitLab, Argo CD, and the playground app interact across three namespaces inside the Part 3 K3d cluster:
 
 ```mermaid
 flowchart TD
@@ -48,16 +48,17 @@ flowchart TD
     class PG,VK,GR storage
 ```
 
-| Part | Script | What It Starts |
-|------|--------|----------------|
-| **Part 3** | `p3/scripts/deploy.sh` | **K3d cluster (`k3d-iot`)** and **Argo CD** (`argocd` namespace) |
-| **Bonus** | `bonus/scripts/deploy.py` | **`gitlab` namespace** (PostgreSQL, Valkey, Garage, GitLab, `iot/gitops`), **`bonus-playground` App** in `argocd`, and **`bonus-dev` namespace** (`wil42/playground`) |
+> **Legend:** 
+· **Blue dashed** = started by Part 3 (`p3/scripts/deploy.sh`) 
+· **Green solid** = started by Bonus (`bonus/scripts/deploy.py`)
 
-- **Blue dashed** = started by Part 3; **green solid** = started by Bonus.
-- **Cylinders** (`PostgreSQL`, `Valkey`, `Garage S3`) = database, cache, and object storage for GitLab.
-- **`GitLab (iot/gitops)`** = local Git repository storing `deployment.yaml` and `service.yaml` on `main`.
-- **`bonus-playground`** = sync rule in Argo CD (checks GitLab every 3 minutes by default, and watches Kubernetes resources in real time).
-- **`wil42/playground (:8888)`** = the actual web app deployed into `bonus-dev`.
+| Namespace | Component | Started By | Role |
+|-----------|-----------|------------|------|
+| `gitlab` | `PostgreSQL`, `Valkey`, `Garage S3` | Bonus | Database, cache, and S3 object storage for GitLab |
+| `gitlab` | `GitLab (iot/gitops)` | Bonus | Local Git repository storing `deployment.yaml` and `service.yaml` on `main` |
+| `argocd` | `Argo CD` | Part 3 | GitOps controller running in the `k3d-iot` cluster |
+| `argocd` | `bonus-playground` | Bonus | Sync rule in Argo CD (polls GitLab every 3 min by default, watches Kubernetes resources in real time) |
+| `bonus-dev` | `wil42/playground (:8888)` | Bonus (via Argo CD) | Web app deployed and kept in sync from `iot/gitops` |
 
 ## Requirements
 
@@ -85,7 +86,15 @@ bonus/
 ```
 
 - `confs/`: Kubernetes manifests, Helm values, and initial GitOps files.
-- `scripts/deploy.py`: Runs the full setup (namespaces, PostgreSQL, Valkey, Garage, GitLab, `iot/gitops` repo, and Argo CD app).
+  - `application.yaml`: Argo CD `Application` syncing `iot/gitops` to `bonus-dev`.
+  - `garage-values.yaml`: Helm values for Garage S3 storage.
+  - `gitlab-values.yaml`: Helm values for GitLab CE.
+  - `postgresql.yaml`: PostgreSQL database for GitLab.
+  - `valkey.yaml`: Valkey cache for GitLab.
+  - `gitops/deployment.yaml`: `wil42/playground` Deployment (port `8888`).
+  - `gitops/service.yaml`: `wil42/playground` Service (port `8888`).
+- `scripts/deploy.py`: Runs the full setup.
+- `scripts/iot_deploy/`: Internal deployment modules.
 - `tests/`: Unit tests for `scripts/iot_deploy/`.
 
 ## Installation
