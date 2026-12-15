@@ -93,12 +93,23 @@ else
     echo "kubectl is already installed."
 fi
 
-# 6. Verify installation
+# 6. Install jq
+
+if ! command -v jq >/dev/null 2>&1; then
+    echo "Installing jq..."
+    
+    sudo apt update && sudo apt install -y jq 
+else
+    echo "jq is already installed."
+fi
+
+# 7. Verify installation
 
 echo "=== Verifying installations ==="
 
 docker --version
 k3d version
 kubectl version --client
+jq --version
 
 echo "=== Installation completed successfully ==="
