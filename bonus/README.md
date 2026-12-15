@@ -62,8 +62,8 @@ flowchart TD
 
 ## Requirements
 
-- Part 3 is already running (`k3d-iot` cluster and `argocd` namespace).
-- Tools installed: `python3`, `docker`, `k3d`, `kubectl`, `helm`, `jq`, `openssl`, `git`, `awk`, `curl`, `base64`.
+- Ubuntu with Part 3 already running (`k3d-iot` cluster and `argocd` namespace).
+- Tools: `docker`, `k3d`, `kubectl` (from Part 3), plus `python3`, `helm`, `jq`, `openssl`, `git`, `curl`, `awk`, `base64` (Bonus dependencies can be installed via `scripts/install.sh`).
 
 ## Project Structure
 
@@ -80,6 +80,7 @@ bonus/
 │       └── service.yaml
 ├── scripts/
 │   ├── deploy.py
+│   ├── install.sh
 │   └── iot_deploy/
 ├── tests/
 └── README.md
@@ -93,13 +94,20 @@ bonus/
   - `valkey.yaml`: Valkey cache for GitLab.
   - `gitops/deployment.yaml`: `wil42/playground` Deployment (port `8888`).
   - `gitops/service.yaml`: `wil42/playground` Service (port `8888`).
+- `scripts/install.sh`: Installs Bonus dependencies on Ubuntu.
 - `scripts/deploy.py`: Runs the full setup.
 - `scripts/iot_deploy/`: Internal deployment modules.
 - `tests/`: Unit tests for `scripts/iot_deploy/`.
 
 ## Installation
 
-From the `bonus/` directory:
+From the `bonus/` directory, install the dependencies (Ubuntu):
+
+```bash
+bash scripts/install.sh
+```
+
+Then deploy Bonus:
 
 ```bash
 python3 scripts/deploy.py
