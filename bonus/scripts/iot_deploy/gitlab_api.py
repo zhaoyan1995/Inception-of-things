@@ -78,10 +78,21 @@ def gitlab_api_request(
             timeout=60,
             sensitive=True,
         )
-        return int(output.strip())
+
+        body, separator, status = output.rpartition("\nHTTP_STATUS:")
+
+        if not separator:
+            raise RuntimeError("Missing GitLab HTTP status")
+
+        status_code = int(status.strip())
+
+        if status_code >= 400:
+            print(f"GitLab API error [{method} {endpoint}]: {body}")
+
+        return status_code
+
     except (RuntimeError, TimeoutError, ValueError) as exc:
         raise RuntimeError("GitLab API request failed.") from exc
-
 
 def gitlab_api_get(endpoint: str) -> int:
     """Perform an authenticated GET request."""
