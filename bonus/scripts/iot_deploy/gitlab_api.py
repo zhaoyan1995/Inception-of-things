@@ -1,5 +1,7 @@
 import base64
 import json
+import os
+import tempfile
 
 from iot_deploy.commands import run_command
 from iot_deploy.config import GITLAB_NAMESPACE
@@ -251,10 +253,7 @@ def get_gitlab_group_id() -> int:
 
     return group_id
 
-def gitlab_api_post_json(
-    endpoint: str,
-    data: dict,
-) -> int:
+def gitlab_api_post_json(endpoint: str, data: dict) -> int:
     """POST JSON payload to GitLab API."""
     token = get_gitlab_token()
 
@@ -263,17 +262,47 @@ def gitlab_api_post_json(
         'header = "Content-Type: application/json"\n'
     )
 
-    args = [
-        "curl",
-        "--config", "-",
-        "--silent",
-        "--show-error",
-        "--request", "POST",
-        "--data-binary", "@-",
-        "--write-out", "\nHTTP_STATUS:%{http_code}",
-        f"{GITLAB_API_URL}/{endpoint.lstrip('/')}",
-    ]
+    temp_path = None
 
-    # Note: curl --config - and --data-binary @- both read stdin.
-    # Use a temporary file or separate config mechanism instead.
+    try:
+        with tempfile.NamedTemporaryFile(
+            mode="w",
+            encoding="utf-8",
+            delete=False,
+        ) as temp:
+            json.dump(data, temp)
+            temp_path = temp.name
 
+        args = [
+            "curl",
+            "--config", "-",
+            "--silent",
+            "--show-error",
+            "--request", "POST",
+            "--data-binary", f"@{temp_path}",
+            "--write-out", "\nHTTP_STATUS:%{http_code}",
+            f"{GITLAB_API_URL}/{endpoint.lstrip('/')}",
+        ]
+
+        output = run_command(
+            args,
+            input_text=curl_config,
+            timeout=60,
+            sensitive=True,
+        )
+
+        body, separator, status = output.rpartition("\nHTTP_STATUS:")
+
+        if not separator:
+            raise RuntimeError("Missing GitLab HTTP status")
+
+        status_code = int(status.strip())
+
+        if status_code >= 400:
+            print(f"GitLab API error [{endpoint}]: {body}")
+
+        return status_code
+
+    finally:
+        if temp_path is not None:
+            os.unlink(temp_path)
