@@ -1,3 +1,4 @@
+import time
 from iot_deploy.config import CONFS_DIR, GITLAB_NAMESPACE
 from iot_deploy.k8s import apply_manifest, exec_in_pod, wait_rollout
 
@@ -7,11 +8,20 @@ def deploy_postgresql() -> None:
     manifest_path=CONFS_DIR / "postgresql.yaml"
     apply_manifest(manifest_path, timeout=60)
     wait_rollout("statefulset/gitlab-postgresql", namespace=GITLAB_NAMESPACE, timeout=300)
-    exec_in_pod(
-        "gitlab-postgresql-0",
-        ["psql", "-U", "gitlab", "-d", "gitlabhq_production", "-c", "SELECT 1;"],
-        namespace=GITLAB_NAMESPACE,
-    )
+    deadline = time.monotonic() + 60
+    while True:
+        try:
+            exec_in_pod(
+                "gitlab-postgresql-0",
+                ["psql", "-U", "gitlab", "-d", "gitlabhq_production", "-c", "SELECT 1;"],
+                namespace=GITLAB_NAMESPACE,
+            )
+            print("PostgreSQL connection verified.")
+            return
+        except (RuntimeError, TimeoutError) as exc:
+            if time.monotonic() >= deadline:
+                raise RuntimeError("PostgreSQL SQL verification failed.") from exc
+            time.sleep(3)
 
 def deploy_valkey() -> None:
     """ Deploy and verify Valkey. """
