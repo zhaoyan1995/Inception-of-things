@@ -2,31 +2,55 @@
 
 ## Overview
 
-This part of the Inception-of-Things project demonstrates GitOps using K3d, Kubernetes, and Argo CD.
+This part demonstrates GitOps using K3d, Kubernetes, and Argo CD.
 
-The goal is to automatically deploy and update an application from a public GitHub repository.
+Argo CD watches a public GitHub repository (`helin_iot-gitops`) and deploys `wil42/playground` into the `dev` namespace.
 
 ## Architecture
 
-```text
-GitHub Repository
-       |
-       v
-     Argo CD
-       |
-       v
-  K3d / Kubernetes
-       |
-       v
-  dev Namespace
-       |
-       v
- wil42/playground
+The diagram below shows how GitHub, Argo CD, and the playground app interact inside the K3d cluster (`iot`):
+
+```mermaid
+flowchart TD
+    GH["GitHub (helin_iot-gitops)"]
+
+    subgraph cluster["K3d Cluster: iot"]
+        subgraph ns_argocd["Namespace: argocd"]
+            ARGO["Argo CD"]
+            APP_CR["playground (Sync Rule)"]
+            ARGO --- APP_CR
+        end
+
+        subgraph ns_dev["Namespace: dev"]
+            APP["wil42/playground (:8888)"]
+        end
+    end
+
+    GH -- "GitOps (HEAD)" --> ARGO
+    APP_CR -- "Auto Sync" --> APP
+
+    classDef ext fill:#f1f5f9,stroke:#64748b,stroke-width:1.5px,color:#0f172a,font-weight:bold
+    classDef p3 fill:#dbeafe,stroke:#2563eb,stroke-width:2.5px,color:#1e3a8a,font-weight:bold
+
+    style cluster stroke:#64748b,stroke-width:1.5px,stroke-dasharray:6 4,fill:transparent
+    style ns_argocd stroke:#94a3b8,stroke-width:1.5px,fill:transparent
+    style ns_dev stroke:#94a3b8,stroke-width:1.5px,fill:transparent
+
+    class GH ext
+    class ARGO,APP_CR,APP p3
 ```
 
-- **K3d** runs a lightweight K3s cluster inside Docker containers.
-- **Argo CD** monitors GitHub and automatically synchronizes Kubernetes resources.
-- **GitHub** stores the desired application configuration.
+| Location / Namespace | Component | Role |
+|----------------------|-----------|------|
+| External | `GitHub (helin_iot-gitops)` | Public Git repository storing `deployment.yaml` and `service.yaml` |
+| `argocd` | `Argo CD` | GitOps controller running in the `k3d-iot` cluster |
+| `argocd` | `playground` | Sync rule in Argo CD (polls GitHub every 3 min by default, watches Kubernetes resources in real time) |
+| `dev` | `wil42/playground (:8888)` | Web app deployed and kept in sync from GitHub |
+
+## Requirements
+
+- Ubuntu 24.04 virtual machine with `sudo` access.
+- Tools: `docker`, `k3d`, `kubectl`, `jq`, `git`, `curl` (installed by `scripts/install.sh`).
 
 ## Project Structure
 
@@ -35,36 +59,34 @@ p3/
 ├── confs/
 │   └── application.yaml
 ├── scripts/
-│   ├── install.sh
-│   └── deploy.sh
+│   ├── deploy.sh
+│   └── install.sh
 └── README.md
 ```
 
-- `install.sh`: Installs Docker, K3d, kubectl, and required tools.
-- `deploy.sh`: Creates the cluster, installs Argo CD, and deploys the application.
-- `application.yaml`: Configures the GitHub repository monitored by Argo CD.
+- `confs/application.yaml`: Argo CD `Application` syncing `helin_iot-gitops` to `dev`.
+- `scripts/install.sh`: Installs Docker, K3d, `kubectl`, and `jq` on Ubuntu.
+- `scripts/deploy.sh`: Creates the K3d cluster, installs Argo CD, and deploys the application.
 
 ## Installation
 
-Run inside an Ubuntu 24.04 virtual machine.
-
-### 1. Install dependencies
+From the `p3/` directory, install the dependencies (Ubuntu):
 
 ```bash
-./scripts/install.sh
+bash scripts/install.sh
 ```
 
-If Docker group permissions were changed, log out and log back in before continuing.
+If your user was added to the `docker` group, log out and log back in before continuing.
 
-### 2. Deploy the infrastructure
+Then deploy the cluster, Argo CD, and playground app:
 
 ```bash
-./scripts/deploy.sh
+bash scripts/deploy.sh
 ```
 
 ## Verification
 
-Check the Kubernetes cluster:
+Check cluster and namespaces:
 
 ```bash
 kubectl get nodes
@@ -83,13 +105,13 @@ Expected status:
 playground   Synced   Healthy
 ```
 
-Check the application:
+Check pods:
 
 ```bash
 kubectl get pods -n dev
 ```
 
-## Access the Application
+## Access the Services
 
 Forward the application port:
 
@@ -111,23 +133,25 @@ Expected response:
 
 ## GitOps
 
-Application manifests are stored in a separate public repository:
+Argo CD syncs from:
 
-https://github.com/zhaoyan1995/helin_iot-gitops
+```text
+https://github.com/zhaoyan1995/helin_iot-gitops.git
+```
 
-To update the application, change the image version in `deployment.yaml`:
+To test automatic updates, edit `deployment.yaml` in the repository:
 
 ```yaml
 image: wil42/playground:v1
 ```
 
-to:
+change it to:
 
 ```yaml
 image: wil42/playground:v2
 ```
 
-Commit and push the changes:
+Commit and push:
 
 ```bash
 git add deployment.yaml
@@ -135,6 +159,19 @@ git commit -m "Upgrade playground to v2"
 git push
 ```
 
-Argo CD automatically detects the change and updates the Kubernetes Deployment.
+Argo CD detects the change and updates `dev` automatically. No manual `kubectl apply` is required.
 
-No manual `kubectl apply` is required.
+## Cleanup
+
+Remove only the playground application and `dev` namespace:
+
+```bash
+kubectl delete application playground -n argocd
+kubectl delete namespace dev
+```
+
+Or remove the entire cluster:
+
+```bash
+k3d cluster delete iot
+```
