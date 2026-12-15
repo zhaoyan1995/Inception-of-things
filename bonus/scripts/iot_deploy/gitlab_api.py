@@ -58,10 +58,8 @@ def gitlab_api_request(
         "-",
         "--silent",
         "--show-error",
-        "--output",
-        "/dev/null",
         "--write-out",
-        "%{http_code}",
+        "\nHTTP_STATUS:%{http_code}",
     ]
 
     if method == "POST":
