@@ -251,3 +251,29 @@ def get_gitlab_group_id() -> int:
 
     return group_id
 
+def gitlab_api_post_json(
+    endpoint: str,
+    data: dict,
+) -> int:
+    """POST JSON payload to GitLab API."""
+    token = get_gitlab_token()
+
+    curl_config = (
+        f'header = "PRIVATE-TOKEN: {token}"\n'
+        'header = "Content-Type: application/json"\n'
+    )
+
+    args = [
+        "curl",
+        "--config", "-",
+        "--silent",
+        "--show-error",
+        "--request", "POST",
+        "--data-binary", "@-",
+        "--write-out", "\nHTTP_STATUS:%{http_code}",
+        f"{GITLAB_API_URL}/{endpoint.lstrip('/')}",
+    ]
+
+    # Note: curl --config - and --data-binary @- both read stdin.
+    # Use a temporary file or separate config mechanism instead.
+

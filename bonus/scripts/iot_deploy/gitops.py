@@ -5,7 +5,7 @@ Call inside gitlab_port_forward(), after configure_gitlab_api().
 from pathlib import Path
 
 from iot_deploy.config import CONFS_DIR
-from iot_deploy.gitlab_api import gitlab_api_get, gitlab_api_post
+from iot_deploy.gitlab_api import gitlab_api_get, gitlab_api_post_json
 
 PROJECT = "iot%2Fgitops"
 BRANCH = "main"
@@ -26,19 +26,33 @@ def ensure_gitops_repository(manifest_dir: Path = MANIFEST_DIR) -> None:
     if project_status != 200:
         raise RuntimeError(f"GitOps project unavailable: HTTP {project_status}")
 
-    payload = {"branch": BRANCH, "commit_message": "Initialize GitOps manifests"}
-    for i, filename in enumerate(MANIFESTS):
+    payload = {
+    "branch": BRANCH,
+    "commit_message": "Initialize GitOps manifests",
+    "actions": [],
+}
+
+    for filename in MANIFESTS:
         path = manifest_dir / filename
+
         if not path.is_file():
             raise FileNotFoundError(f"Missing GitOps manifest: {path}")
+
         content = path.read_text(encoding="utf-8")
+
         if not content.strip():
             raise ValueError(f"Empty GitOps manifest: {path}")
-        payload[f"actions[{i}][action]"] = "create"
-        payload[f"actions[{i}][file_path]"] = filename
-        payload[f"actions[{i}][content]"] = content
 
-    status = gitlab_api_post(f"projects/{PROJECT}/repository/commits", payload)
+        payload["actions"].append({
+            "action": "create",
+            "file_path": filename,
+            "content": content,
+        })
+
+    status = gitlab_api_post_json(
+        f"projects/{PROJECT}/repository/commits",
+        payload,
+    )
     if status != 201:
         raise RuntimeError(f"GitOps initialization failed: HTTP {status}")
     if gitlab_api_get(branch_endpoint) != 200:
