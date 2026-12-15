@@ -29,6 +29,23 @@ def test_deploy_postgresql_success():
     )
 
 
+def test_deploy_postgresql_retries_until_ready():
+    with (
+        patch("iot_deploy.infra.apply_manifest"),
+        patch("iot_deploy.infra.wait_rollout"),
+        patch(
+            "iot_deploy.infra.exec_in_pod",
+            side_effect=[RuntimeError("starting up"), "1\n"],
+        ) as mock_exec,
+        patch("iot_deploy.infra.time.monotonic", side_effect=[0.0, 1.0]),
+        patch("iot_deploy.infra.time.sleep") as mock_sleep,
+    ):
+        deploy_postgresql()
+
+    assert mock_exec.call_count == 2
+    mock_sleep.assert_called_once_with(3)
+
+
 def test_deploy_postgresql_verification_failure():
     with (
         patch("iot_deploy.infra.apply_manifest"),
@@ -37,9 +54,13 @@ def test_deploy_postgresql_verification_failure():
             "iot_deploy.infra.exec_in_pod",
             side_effect=RuntimeError("psql failed"),
         ),
-        pytest.raises(RuntimeError),
+        patch("iot_deploy.infra.time.monotonic", side_effect=[0.0, 70.0]),
+        patch("iot_deploy.infra.time.sleep") as mock_sleep,
+        pytest.raises(RuntimeError, match="PostgreSQL SQL verification failed"),
     ):
         deploy_postgresql()
+
+    mock_sleep.assert_not_called()
 
 
 def test_deploy_valkey_success():
