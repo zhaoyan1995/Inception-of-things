@@ -90,7 +90,11 @@ From the `p3/` directory, install the dependencies (Ubuntu):
 bash scripts/install.sh
 ```
 
-If your user was added to the `docker` group, log out and log back in before continuing.
+If your user was added to the `docker` group, activate it in the current shell before continuing (or log out and log back in):
+
+```bash
+newgrp docker
+```
 
 Then deploy the cluster, Argo CD, and playground app:
 
