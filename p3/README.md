@@ -8,43 +8,57 @@ Argo CD watches a public GitHub repository (`helin_iot-gitops`) and deploys `wil
 
 ## Architecture
 
-The diagram below shows how GitHub, Argo CD, and the playground app interact inside the K3d cluster (`iot`):
+The diagram below shows both the **GitOps sync flow** (GitHub → Argo CD → `dev`) and the **external traffic flow** (`localhost:8888` → K3d load balancer → Kubernetes `LoadBalancer` Service → Pod):
 
 ```mermaid
 flowchart TD
     GH["GitHub (helin_iot-gitops)"]
+    HOST["Host (curl localhost:8888)"]
 
-    subgraph cluster["K3d Cluster: iot"]
-        subgraph ns_argocd["Namespace: argocd"]
-            ARGO["Argo CD"]
-            APP_CR["playground (Sync Rule)"]
-            ARGO --- APP_CR
-        end
+    subgraph cluster["K3d Cluster: iot (Docker)"]
+        LB["k3d-iot-serverlb (-p 8888:8888@loadbalancer)"]
 
-        subgraph ns_dev["Namespace: dev"]
-            APP["wil42/playground (:8888)"]
+        subgraph node["Node: k3d-iot-server-0 (K3s)"]
+            subgraph ns_argocd["Namespace: argocd"]
+                ARGO["Argo CD"]
+                APP_CR["playground (Sync Rule)"]
+                ARGO --- APP_CR
+            end
+
+            subgraph ns_dev["Namespace: dev"]
+                SVC["wil-playground-service (LoadBalancer :8888)"]
+                APP["wil42/playground Pod (:8888)"]
+                SVC -- "Endpoints" --> APP
+            end
         end
     end
 
     GH -- "GitOps (HEAD)" --> ARGO
-    APP_CR -- "Auto Sync" --> APP
+    APP_CR -- "Auto Sync" --> ns_dev
+    HOST -- "HTTP :8888" --> LB
+    LB -- "Node :8888 (svclb)" --> SVC
 
     classDef ext fill:#f1f5f9,stroke:#64748b,stroke-width:1.5px,color:#0f172a,font-weight:bold
     classDef p3 fill:#dbeafe,stroke:#2563eb,stroke-width:2.5px,color:#1e3a8a,font-weight:bold
+    classDef net fill:#dcfce7,stroke:#16a34a,stroke-width:2px,color:#14532d,font-weight:bold
 
     style cluster stroke:#64748b,stroke-width:1.5px,stroke-dasharray:6 4,fill:transparent
+    style node stroke:#94a3b8,stroke-width:1.5px,fill:transparent
     style ns_argocd stroke:#94a3b8,stroke-width:1.5px,fill:transparent
     style ns_dev stroke:#94a3b8,stroke-width:1.5px,fill:transparent
 
-    class GH ext
+    class GH,HOST ext
     class ARGO,APP_CR,APP p3
+    class LB,SVC net
 ```
 
 | Location / Namespace | Component | Role |
 |----------------------|-----------|------|
 | External | `GitHub (helin_iot-gitops)` | Public Git repository storing `deployment.yaml` and `service.yaml` |
+| Docker | `k3d-iot-serverlb` | K3d proxy container mapping host port `8888` to the cluster node (`-p "8888:8888@loadbalancer"`) |
 | `argocd` | `Argo CD` | GitOps controller running in the `k3d-iot` cluster |
 | `argocd` | `playground` | Sync rule in Argo CD (polls GitHub every 3 min by default, watches Kubernetes resources in real time) |
+| `dev` | `wil-playground-service` | `LoadBalancer` Service on port `8888` exposing the app and automatically routing to healthy Pods across rollouts |
 | `dev` | `wil42/playground (:8888)` | Web app deployed and kept in sync from GitHub |
 
 ## Requirements
@@ -66,7 +80,7 @@ p3/
 
 - `confs/application.yaml`: Argo CD `Application` syncing `helin_iot-gitops` to `dev`.
 - `scripts/install.sh`: Installs Docker, K3d, `kubectl`, and `jq` on Ubuntu.
-- `scripts/deploy.sh`: Creates the K3d cluster, installs Argo CD, and deploys the application.
+- `scripts/deploy.sh`: Creates the K3d cluster (mapping `8888:8888@loadbalancer`), installs Argo CD, and deploys the application.
 
 ## Installation
 
@@ -105,21 +119,17 @@ Expected status:
 playground   Synced   Healthy
 ```
 
-Check pods:
+Check pods and service:
 
 ```bash
-kubectl get pods -n dev
+kubectl get pods,svc -n dev
 ```
+
+`wil-playground-service` should have `TYPE: LoadBalancer` with an assigned `EXTERNAL-IP` on port `8888`.
 
 ## Access the Services
 
-Forward the application port:
-
-```bash
-kubectl port-forward -n dev svc/wil-playground-service 8888:8888
-```
-
-In another terminal:
+Because the K3d cluster maps host port `8888` to the load balancer (`-p "8888:8888@loadbalancer"`) and `wil-playground-service` uses `type: LoadBalancer`, you can access the application directly without `kubectl port-forward`:
 
 ```bash
 curl http://localhost:8888/
@@ -128,8 +138,11 @@ curl http://localhost:8888/
 Expected response:
 
 ```json
-{"status":"ok","message":"v2"}
+{"status":"ok", "message": "v2"}
 ```
+
+> **Why `LoadBalancer` instead of `kubectl port-forward`?**
+> `kubectl port-forward` attaches directly to a single Pod and disconnects whenever Argo CD rolls out a new version. Routing through K3d's load balancer and a Kubernetes `LoadBalancer` Service ensures traffic automatically follows new Pods with no manual reconnection.
 
 ## GitOps
 

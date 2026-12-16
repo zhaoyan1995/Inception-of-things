@@ -35,7 +35,7 @@ if jq -e 'any(.[]; .name == "iot")' >/dev/null <<< "$CLUSTERS_JSON"; then
     echo "Cluster iot already exists."
 else
     echo "Creating cluster iot..."
-    k3d cluster create iot
+    k3d cluster create iot -p "8888:8888@loadbalancer"
 fi
 
 # 3. Create namespaces
