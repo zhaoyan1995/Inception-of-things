@@ -5,7 +5,7 @@ metadata:
   name: wil-playground-service
 
 spec:
-  type: ClusterIP
+  type: LoadBalancer
 
   selector:
     app: wil-playground
