@@ -45,7 +45,7 @@ K3S_TOKEN="$(< "$TOKEN_FILE")"
 curl -sfL https://get.k3s.io | \
     K3S_URL="$K3S_URL" \
     K3S_TOKEN="$K3S_TOKEN" \
-    sh -s - agent --node-ip "$WORKER_IP"
+    sh -s - agent --node-ip "$WORKER_IP" --flannel-iface=eth1
 
 echo "K3s Agent installed successfully."
 
