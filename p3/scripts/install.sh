@@ -23,7 +23,6 @@ sudo apt-get install -y \
     curl \
     ca-certificates \
     git \
-    gnupg
 
 # 3. Install Docker
 
