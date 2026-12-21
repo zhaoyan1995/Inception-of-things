@@ -3,19 +3,25 @@ Vagrant.configure("2") do |config|
   config.vm.box = "bento/ubuntu-24.04"
 
   config.vm.provider "virtualbox" do |vb|
-    vb.memory = 1024
-    vb.cpus = 1
     vb.customize ["modifyvm", :id, "--paravirtprovider", "none"]
     vb.customize ["modifyvm", :id, "--x2apic", "off"]
   end
 
   config.vm.define "helinS" do |server|
+    server.vm.provider "virtualbox" do |vb|
+      vb.memory = 2048
+      vb.cpus = 1
+    end
     server.vm.hostname = "helinS"
     server.vm.network "private_network", ip: "192.168.56.110"
     server.vm.provision "shell", path: "scripts/install_server.sh"
   end
 
   config.vm.define "helinSW" do |worker|
+    worker.vm.provider "virtualbox" do |vb|
+      vb.memory = 1024
+      vb.cpus = 1
+    end  
     worker.vm.hostname = "helinSW"
     worker.vm.network "private_network", ip: "192.168.56.111"
     worker.vm.provision "shell", path: "scripts/install_worker.sh"
