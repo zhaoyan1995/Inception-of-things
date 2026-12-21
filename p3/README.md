@@ -133,6 +133,8 @@ kubectl get pods,svc -n dev
 
 ## Access the Services
 
+### Playground App
+
 Because the K3d cluster maps host port `8888` to the load balancer (`-p "8888:8888@loadbalancer"`) and `wil-playground-service` uses `type: LoadBalancer`, you can access the application directly without `kubectl port-forward`:
 
 ```bash
@@ -147,6 +149,27 @@ Expected response:
 
 > **Why `LoadBalancer` instead of `kubectl port-forward`?**
 > `kubectl port-forward` attaches directly to a single Pod and disconnects whenever Argo CD rolls out a new version. Routing through K3d's load balancer and a Kubernetes `LoadBalancer` Service ensures traffic automatically follows new Pods with no manual reconnection.
+
+### Argo CD UI
+
+Forward the Argo CD server port from the K3d cluster to the VM:
+
+```bash
+kubectl port-forward svc/argocd-server -n argocd 8080:443
+```
+
+Open `https://localhost:8080` in a browser (username: `admin`, accept the self-signed certificate). If opening from the host machine's browser instead of inside the VM, forward port `8080` over SSH first:
+
+```bash
+ssh -N -p <ssh-port> -L 8080:127.0.0.1:8080 <user>@<vm-host>
+```
+
+Get the initial `admin` password:
+
+```bash
+kubectl -n argocd get secret argocd-initial-admin-secret \
+  -o jsonpath='{.data.password}' | base64 -d; echo
+```
 
 ## GitOps
 
